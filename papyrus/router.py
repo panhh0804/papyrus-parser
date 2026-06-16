@@ -59,7 +59,7 @@ def get_path_reason(route: str, file_path: str) -> str:
     fast_reasons = {
         "pdf": "Light PDF - using fast parser (pymupdf4llm)",
         "docx": "Word document - using fast parser (markitdown)",
-        "doc": "Word document - using fast parser (markitdown)",
+        "doc": "Legacy Word document - auto-detecting best converter (textutil / LibreOffice / antiword)",
         "pptx": "PowerPoint - using fast parser (markitdown)",
         "html": "HTML page - using fast parser (markitdown)",
         "excel": "Excel spreadsheet - using fast parser (markitdown)",

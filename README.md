@@ -358,7 +358,7 @@ papyrus batch ./lectures -o ./parsed --extract-images
 ```
 
 **Features:**
-- Auto-discovers PDF, PPTX, DOCX, XLSX, HTML, Markdown, and text files
+- Auto-discovers PDF, PPTX, DOCX, **DOC**, XLSX, HTML, Markdown, and text files
 - Parallel parsing with configurable worker count and thread/process executor
 - Progress report (`✅ [3/20] file.pdf`)
 - Errors saved to individual `.log` files — successful files keep going
@@ -427,6 +427,7 @@ Each generated file contains a hidden hash comment (e.g. `<!-- papyrus-template-
 | **PDF** | ✅ Full | Text-based and scanned (with OCR) |
 | **PPTX** | ✅ Full | PowerPoint presentations |
 | **DOCX** | ✅ Full | Microsoft Word documents |
+| **DOC** | ✅ Full | Legacy Word 97–2003 — auto-converted via `textutil` (macOS), LibreOffice, or `antiword` |
 | **XLSX** | ✅ Full | Excel spreadsheets (converted to Markdown tables) |
 | **HTML** | ✅ Full | Web pages and HTML files |
 | **Markdown** | ✅ Full | `.md`, `.markdown` files |
@@ -458,6 +459,7 @@ Decision Logic:
 - Scanned PDF? → Heavy path (OCR)
 - Complex layout? → Heavy path
 - PPTX/DOCX? → Always fast path
+- DOC (legacy)? → Fast path (auto-converts: textutil → LibreOffice → antiword)
 ```
 
 ### Use Case: Claude Code Agent Reading Documents

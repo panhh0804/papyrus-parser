@@ -772,7 +772,7 @@ def batch_cmd(
     force_heavy = bool(use_heavy if use_heavy is not None else config.get("use_heavy", False))
     force_fast = bool(use_fast if use_fast is not None else config.get("use_fast", False))
     supported_exts = {
-        ".pdf", ".pptx", ".docx", ".xlsx", ".html", ".htm",
+        ".pdf", ".pptx", ".docx", ".doc", ".xlsx", ".html", ".htm",
         ".md", ".markdown", ".txt", ".text",
     }
 

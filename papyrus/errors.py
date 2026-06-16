@@ -75,6 +75,7 @@ def validate_document_file(file_path: str) -> None:
         _validate_ooxml(path, file_type)
     elif file_type == "pdf":
         _validate_pdf(path)
+    # .doc is a legacy binary format (BIFF/CFB), not a zip archive — skip OOXML validation
 
 
 def ensure_non_empty_output(result: dict, file_path: str) -> None:
