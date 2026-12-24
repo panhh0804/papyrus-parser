@@ -1,8 +1,5 @@
 """Fast path: lightweight parsing using pymupdf4llm and markitdown."""
 
-import contextlib
-import io
-import json
 import os
 import shutil
 import subprocess
@@ -12,54 +9,20 @@ from typing import Dict, Any
 
 from ..detector import detect_file_type
 
-try:
-    import pymupdf4llm
-    HAS_PYMUPDF4LLM = True
-except ImportError:
-    HAS_PYMUPDF4LLM = False
-
-try:
-    import fitz  # PyMuPDF
-    HAS_FITZ = True
-except ImportError:
-    HAS_FITZ = False
-
-try:
-    import markitdown
-    HAS_MARKITDOWN = True
-except ImportError:
-    HAS_MARKITDOWN = False
-
-
-@contextlib.contextmanager
-def _suppress_library_stdout():
-    """Suppress noisy Python and C-level stdout from third-party parsers."""
-    sys_stdout = io.StringIO()
-    saved_fd = os.dup(1)
-    try:
-        with tempfile.TemporaryFile(mode="w+b") as tmp:
-            os.dup2(tmp.fileno(), 1)
-            with contextlib.redirect_stdout(sys_stdout):
-                yield
-    finally:
-        os.dup2(saved_fd, 1)
-        os.close(saved_fd)
+from .quiet import suppress_library_stdout as _suppress_library_stdout
 
 
 def parse_pdf_with_pymupdf4llm(file_path: str) -> str:
     """Parse PDF using pymupdf4llm (optimized for LLM consumption)."""
-    if not HAS_PYMUPDF4LLM:
-        raise ImportError("pymupdf4llm not installed. Run: pip install pymupdf4llm")
-
     with _suppress_library_stdout():
+        import pymupdf4llm
         md_text = pymupdf4llm.to_markdown(file_path)
     return md_text
 
 
 def parse_pdf_with_fitz_raw(file_path: str) -> str:
     """Parse PDF using raw PyMuPDF fitz API (stable fallback for large files)."""
-    if not HAS_FITZ:
-        raise ImportError("PyMuPDF not installed. Run: pip install pymupdf")
+    import fitz
 
     doc = fitz.open(file_path)
     try:
@@ -75,11 +38,9 @@ def parse_pdf_with_fitz_raw(file_path: str) -> str:
 
 def parse_with_markitdown(file_path: str) -> str:
     """Parse document using markitdown (supports PDF, DOCX, images, etc.)."""
-    if not HAS_MARKITDOWN:
-        raise ImportError("markitdown not installed. Run: pip install markitdown")
-
-    converter = markitdown.MarkItDown()
     with _suppress_library_stdout():
+        import markitdown
+        converter = markitdown.MarkItDown()
         result = converter.convert(file_path)
     return result.text_content
 

@@ -12,26 +12,15 @@ MCP 是一个标准化的协议，允许 AI 模型与外部工具交互。优势
 
 ## 运行 Papyrus 作为 MCP 服务器
 
-### 方式 1：交互模式（用于测试）
+运行 `papyrus setup claude-code --mcp`、`papyrus setup codex --mcp` 或 `papyrus setup kimi --mcp` 后，重启相应客户端。客户端会自动启动配置中的 Python 解释器，并通过标准输入输出与 Papyrus 通信。
 
-```bash
-python -m papyrus.mcp_server
-```
-
-这会启动 MCP 服务器在 stdio 模式（从 stdin 读取，向 stdout 写入）。
-
-### 方式 2：后台服务（用于生产）
-
-```bash
-# 在后台持续运行 MCP 服务器
-nohup python -m papyrus.mcp_server > ~/.papyrus_mcp.log 2>&1 &
-```
+安装程序保留已有的 Papyrus 配置和其他服务。如果文件格式有误，先修复配置再重试。手动配置时，把下文的 `/path/to/python` 换成 `papyrus doctor --json` 中的 `python` 路径。
 
 ## 配置工具使用 Papyrus MCP
 
 ### Claude Code
 
-编辑或创建 `~/.claude/claude.json`：
+将 Papyrus 合并到 [Claude Code 用户配置](https://code.claude.com/docs/en/mcp#user-scope) `~/.claude.json` 的 `mcpServers` 中。
 
 ```json
 {
@@ -46,15 +35,15 @@ nohup python -m papyrus.mcp_server > ~/.papyrus_mcp.log 2>&1 &
 
 然后在 `~/.claude/CLAUDE.md` 添加 MCP 服务器信息：
 
-```markdown
+````markdown
 # 使用 Papyrus MCP 服务器
 
-当你需要读取或分析文档时，使用来自 Papyrus MCP 服务器的 `parse_document` 工具。
+复杂文档优先使用 `parse_document`，普通文本和 Markdown 可直接读取。
 
 ## 支持的格式
 - PDF（文字版和扫描版含 OCR）
 - PPTX（PowerPoint 演示文稿）
-- DOCX（Word 文档）
+- DOC / DOCX（Word 文档）
 - XLSX（Excel 电子表格）
 - HTML（网页）
 - Markdown
@@ -65,6 +54,12 @@ nohup python -m papyrus.mcp_server > ~/.papyrus_mcp.log 2>&1 &
 - `format`: 输出格式 - "markdown"（默认）或 "json"
 - `use_heavy`: 布尔值 - 强制对扫描件使用 OCR
 - `use_fast`: 布尔值 - 跳过 OCR 以提高速度
+
+- `pages="1,3-5"` 指定 PDF 页码。用 `by_page=true` 获取带原始页码的 JSON，或用 `page_markers=true` 在正文内标页。
+- `info=true` 读取元信息和 PDF 原生字符数，`toc=true` 读取内嵌书签。
+- `extract_images=true` 提取内嵌图片，`image_dir` 指定目录，`use_cache=false` 跳过缓存。
+
+整页渲染可调用独立工具 `render_pdf`，传入 `file_path="report.pdf"`、`pages="3"`、`output="page3.png"`，按需指定 `dpi=150`。多页需指定输出目录。
 
 ## 示例
 解析 PDF 为 markdown：
@@ -81,30 +76,21 @@ nohup python -m papyrus.mcp_server > ~/.papyrus_mcp.log 2>&1 &
 ```
 使用 parse_document 工具，参数 file_path="scanned_doc.pdf", use_heavy=true
 ```
-```
+````
 
 ### Codex
 
-编辑或创建 `~/.codex/config.toml`：
+在 [Codex 配置文件](https://developers.openai.com/codex/mcp/) `~/.codex/config.toml` 中只添加一次以下子表。
 
 ```toml
-[mcp_servers]
-papyrus = {command = "/path/to/python", args = ["-m", "papyrus.mcp_server"]}
-```
-
-或使用 Codex 的 UI 添加 MCP 服务器：
-```bash
-codex config add-mcp-server papyrus python -m papyrus.mcp_server
+[mcp_servers.papyrus]
+command = "/path/to/python"
+args = ["-m", "papyrus.mcp_server"]
 ```
 
 ### Kimi Code
 
-类似于 Codex。编辑 `~/.kimi-code/config.toml`：
-
-```toml
-[mcp_servers]
-papyrus = {command = "/path/to/python", args = ["-m", "papyrus.mcp_server"]}
-```
+按照 [Kimi Code CLI 文档](https://moonshotai.github.io/kimi-cli/en/customization/mcp.html)，将上方 Claude 示例中的 `mcpServers.papyrus` 合并到 `~/.kimi/mcp.json`。如果之前已存在 `~/.kimi-code/config.toml`，Papyrus 也会按 Codex 示例维护旧子表。
 
 ## 测试 MCP 设置
 
@@ -123,12 +109,9 @@ EOF
 - **Codex**：同样 - 请求解析文档
 - **Kimi**：同样 - 请求文档解析
 
-### 3. 检查日志
+### 3. 查看报错
 
-如果使用后台服务：
-```bash
-tail -f ~/.papyrus_mcp.log
-```
+调用解析或渲染工具失败时，可在 JSON-RPC 返回的 `error.message` 查看原因和可用的操作建议。
 
 ## 高级：自定义 MCP 配置
 
@@ -190,10 +173,7 @@ which python3
 
 ### MCP 服务器无法启动
 
-检查日志：
-```bash
-tail -n 50 ~/.papyrus_mcp.log
-```
+查看客户端的 MCP 日志，并通过 `papyrus doctor` 检查解释器和依赖。
 
 ### 工具无法找到 Papyrus
 
@@ -211,6 +191,6 @@ python -c "from papyrus.cli import parse_document; print('OK')"
 
 ## 参考
 
-- [主 README](README.md) - 通用文档
-- [安装指南](README.md#安装) - 平台特定设置
+- [中文 README](README.zh-CN.md) - 通用文档
+- [安装指南](README.zh-CN.md#安装) - 平台特定设置
 - [MCP 协议](https://modelcontextprotocol.io/) - 官方 MCP 文档

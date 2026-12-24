@@ -8,6 +8,7 @@ def route_file(
     file_path: str,
     force_heavy: bool = False,
     force_fast: bool = False,
+    pages: list[int] | None = None,
 ) -> Literal["fast", "heavy", "unsupported"]:
     """
     Route file to fast or heavy parsing path.
@@ -40,7 +41,7 @@ def route_file(
         return "fast"
 
     # PDFs: decide based on content characteristics
-    if should_use_heavy_path(file_path):
+    if should_use_heavy_path(file_path, pages):
         return "heavy"
 
     return "fast"

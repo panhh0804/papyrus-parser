@@ -1,23 +1,22 @@
 [build-system]
-requires = ["setuptools>=45", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "papyrus"
-version = "0.1.0"
-description = "Universal document parser for Claude Code, Codex, Kimi - parse PDFs, presentations, and documents to markdown or JSON"
+name = "papyrus-parser"
+version = "0.2.0"
+description = "Local PDF, Office and HTML reader for the command line and AI agents with page-level citations, Markdown and JSON output"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
-    {name = "Pan Haohao", email = "pan@example.com"}
+    {name = "Pan Haohao"}
 ]
-license = {text = "MIT"}
-keywords = ["pdf", "parser", "markdown", "document", "cli"]
+license = "MIT"
+keywords = ["pdf", "parser", "markdown", "document", "cli", "agent-skills", "mcp"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -26,12 +25,14 @@ classifiers = [
 ]
 
 dependencies = [
-    "numpy<2.0",
+    "numpy<2.0; python_version < '3.13'",
+    "numpy>=2.1; python_version >= '3.13'",
     "pymupdf4llm>=0.1.0",
     "pymupdf>=1.23.0",
     "markitdown[docx,pptx,xlsx]>=0.0.5",
     "python-docx>=0.8.11",
     "click>=8.0",
+    "tomli>=2.0; python_version < '3.11'",
     "python-magic-bin>=0.4.14;platform_system=='Windows'",
     "python-magic>=0.4.24;platform_system!='Windows'",
 ]
@@ -56,7 +57,14 @@ Issues = "https://github.com/panhh0804/papyrus-parser/issues"
 papyrus = "papyrus.cli:run_cli"
 
 [tool.setuptools]
-packages = ["papyrus", "papyrus.parsers"]
+packages = ["papyrus", "papyrus.parsers", "papyrus._skill"]
+
+# Ship the same instructions that skills.sh discovers in a checkout.
+[tool.setuptools.package-dir]
+"papyrus._skill" = "skills/papyrus"
+
+[tool.setuptools.package-data]
+"papyrus._skill" = ["SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

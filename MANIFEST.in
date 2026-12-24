@@ -1,0 +1,3 @@
+include CHANGELOG.md README.zh-CN.md MCP_SETUP.md MCP_SETUP_CN.md
+include assets/papyrus-demo.gif assets/papyrus-demo.zh-CN.gif
+include install.py install.sh

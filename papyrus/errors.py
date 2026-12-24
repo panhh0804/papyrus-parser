@@ -51,19 +51,23 @@ class OcrTimeoutError(PapyrusError, TimeoutError):
     suggestion = "Retry with --use-fast, split the document, or run OCR on a smaller file."
 
 
+def is_temporary_document(path: Path) -> bool:
+    """Use the same lock-file policy in batch discovery and explicit parsing."""
+    return path.name.startswith(("~$", ".~")) or path.suffix.lower() == ".tmp"
+
+
 def validate_document_file(file_path: str) -> None:
     """Fail early for common invalid or incomplete document files."""
     path = Path(file_path)
-    name = path.name
-    lower_name = name.lower()
-
-    if name.startswith("~$") or name.startswith(".~") or lower_name.endswith(".tmp"):
+    if is_temporary_document(path):
         raise TemporaryFileError(
             f"{path}: detected an Office temporary/lock file, not the original document."
         )
 
     try:
         size = path.stat().st_size
+    except (FileNotFoundError, PermissionError):
+        raise
     except OSError as exc:
         raise CorruptFileError(f"{path}: cannot read file metadata: {exc}") from exc
 
@@ -95,11 +99,13 @@ def ensure_non_empty_output(result: dict, file_path: str) -> None:
 
 def friendly_error_message(exc: Exception, file_path: Optional[str] = None) -> str:
     """Return a concise user-facing message with a concrete next step."""
-    prefix = f"{file_path}: " if file_path else ""
+    prefix = f"{file_path}: " if file_path and not str(exc).startswith(f"{file_path}:") else ""
     if isinstance(exc, PapyrusError):
         return f"{prefix}{exc}\nSuggestion: {exc.suggestion}"
     if isinstance(exc, FileNotFoundError):
         return f"{prefix}{exc}\nSuggestion: Check the path and file name."
+    if isinstance(exc, FileExistsError):
+        return f"{prefix}{exc}\nSuggestion: Choose a new output file or directory."
     if isinstance(exc, PermissionError):
         return f"{prefix}{exc}\nSuggestion: Fix file permissions or close the app locking this file."
     if isinstance(exc, ImportError):
@@ -114,7 +120,7 @@ def friendly_error_message(exc: Exception, file_path: Optional[str] = None) -> s
     if "numpy.dtype size changed" in lowered:
         return (
             f"{prefix}{text}\n"
-            "Suggestion: Reinstall with numpy<2.0: pip install 'numpy<2.0' --force-reinstall"
+            "Suggestion: Reinstall Papyrus and its dependencies together in a fresh virtual environment."
         )
     return f"{prefix}{text}"
 

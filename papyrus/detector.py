@@ -4,19 +4,6 @@ import os
 import mimetypes
 from pathlib import Path
 
-try:
-    import fitz  # pymupdf
-    HAS_PYMUPDF = True
-except ImportError:
-    HAS_PYMUPDF = False
-
-try:
-    import magic
-    HAS_MAGIC = True
-except ImportError:
-    HAS_MAGIC = False
-
-
 EXTENSION_MAP = {
     '.pdf': 'pdf',
     '.docx': 'docx',
@@ -47,14 +34,13 @@ def detect_file_type(file_path: str) -> str:
         return EXTENSION_MAP[ext]
 
     # Fallback to libmagic when the extension is missing or unfamiliar.
-    if HAS_MAGIC:
-        try:
-            magic_mime = magic.from_file(str(path), mime=True)
-            detected = _type_from_mime(magic_mime)
-            if detected != "unknown":
-                return detected
-        except Exception:
-            pass
+    try:
+        import magic
+        detected = _type_from_mime(magic.from_file(str(path), mime=True))
+        if detected != "unknown":
+            return detected
+    except Exception:
+        pass
 
     # Last fallback to Python's mimetype table.
     mime, _ = mimetypes.guess_type(file_path)
@@ -90,7 +76,7 @@ def get_file_size_mb(file_path: str) -> float:
     return size_bytes / (1024 * 1024)
 
 
-def is_scanned_pdf(file_path: str) -> bool:
+def is_scanned_pdf(file_path: str, pages: list[int] | None = None) -> bool:
     """
     Detect if PDF is scanned (image-based, no selectable text).
 
@@ -99,21 +85,23 @@ def is_scanned_pdf(file_path: str) -> bool:
     For CJK documents, characters carry more information per glyph,
     so this threshold is intentionally low.
     """
-    if not HAS_PYMUPDF:
+    try:
+        import fitz
+    except ImportError:
         return False
 
     doc = None
     try:
         doc = fitz.open(file_path)
         total_chars = 0
-        total_pages = len(doc)
+        total_pages = len(doc) if pages is None else len(pages)
         if total_pages == 0:
             return False
 
         # Sample first few pages for speed on large documents
         sample_pages = min(total_pages, 10)
         for i in range(sample_pages):
-            text = doc[i].get_text()
+            text = doc[i if pages is None else pages[i] - 1].get_text()
             total_chars += len(text.strip())
 
         avg_chars_per_page = total_chars / sample_pages
@@ -125,7 +113,7 @@ def is_scanned_pdf(file_path: str) -> bool:
             doc.close()
 
 
-def is_complex_pdf(file_path: str) -> bool:
+def is_complex_pdf(file_path: str, pages: list[int] | None = None) -> bool:
     """
     Detect if PDF has complex layout that likely benefits from OCR/layout analysis.
 
@@ -136,13 +124,15 @@ def is_complex_pdf(file_path: str) -> bool:
     - PDF has > 200 pages AND many image-heavy pages (visual textbooks / atlases)
     - Multiple sample pages are image-dominant with very little text
     """
-    if not HAS_PYMUPDF:
+    try:
+        import fitz
+    except ImportError:
         return False
 
     doc = None
     try:
         doc = fitz.open(file_path)
-        total_pages = len(doc)
+        total_pages = len(doc) if pages is None else len(pages)
         if total_pages == 0:
             return False
 
@@ -151,7 +141,7 @@ def is_complex_pdf(file_path: str) -> bool:
         image_heavy_pages = 0
 
         for i in range(sample_pages):
-            page = doc[i]
+            page = doc[i if pages is None else pages[i] - 1]
             text = page.get_text().strip()
             total_chars += len(text)
 
@@ -188,7 +178,7 @@ def is_scanned_document(file_path: str) -> bool:
     return False
 
 
-def should_use_heavy_path(file_path: str) -> bool:
+def should_use_heavy_path(file_path: str, pages: list[int] | None = None) -> bool:
     """
     Decide if file should use heavy (marker) path.
 
@@ -202,10 +192,10 @@ def should_use_heavy_path(file_path: str) -> bool:
     if file_type != 'pdf':
         return False
 
-    if is_scanned_pdf(file_path):
+    if is_scanned_pdf(file_path, pages):
         return True
 
-    if is_complex_pdf(file_path):
+    if is_complex_pdf(file_path, pages):
         return True
 
     return False

@@ -3,7 +3,7 @@
 
 set -e
 
-echo "Installing Papyrus..."
+cd "$(dirname "$0")"
 
 # Detect Python
 if command -v python3 &> /dev/null; then
@@ -17,7 +17,12 @@ fi
 
 echo "Using Python: $($PYTHON --version)"
 
-# Install in editable mode
+# An explicit agent requests the isolated CLI + Skill install.
+if [ "$#" -gt 0 ]; then
+    exec "$PYTHON" install.py "$@"
+fi
+
+# Preserve the original CLI-only developer installation.
 $PYTHON -m pip install -e .
 
 echo ""
@@ -27,4 +32,4 @@ echo "Test it:"
 echo "  papyrus --help"
 echo ""
 echo "Install heavy path support (optional):"
-echo "  pip install 'papyrus[heavy]'"
+echo "  $PYTHON -m pip install -e '.[heavy]'"

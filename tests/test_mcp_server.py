@@ -38,14 +38,40 @@ class MCPServerTests(unittest.TestCase):
         self.assertIsNone(response)
 
     def test_tool_schema_exposes_cache_flag(self):
-        response = MCPServer().handle_request(
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-        )
+        response = MCPServer().handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 
         properties = response["result"]["tools"][0]["inputSchema"]["properties"]
         self.assertIn("use_cache", properties)
         self.assertIn("extract_images", properties)
         self.assertIn("image_dir", properties)
+
+    def test_parse_and_render_errors_keep_hints_and_request_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "blank.pdf"
+            doc.touch()
+            for name in ("parse_document", "render_pdf"):
+                args = {"file_path": str(doc)}
+                if name == "render_pdf":
+                    args.update(pages="1", output=str(Path(tmp) / "out.png"))
+                response = MCPServer().handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 42,
+                        "method": "tools/call",
+                        "params": {"name": name, "arguments": args},
+                    }
+                )
+                self.assertEqual(response["id"], 42)
+                message = response["error"]["message"]
+                self.assertIn("Suggestion: Re-download", message)
+                self.assertEqual(message.count(str(doc)), 1)
+
+    def test_empty_output_retains_ocr_recovery_suggestion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "empty.txt"
+            doc.write_text("   ")
+            with self.assertRaisesRegex(ValueError, "Suggestion: .*--use-heavy"):
+                MCPServer().parse_document_tool({"file_path": str(doc)})
 
 
 if __name__ == "__main__":

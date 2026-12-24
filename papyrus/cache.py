@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import copy
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -36,10 +36,14 @@ def cache_key(
     output_format: str,
     force_heavy: bool,
     force_fast: bool,
+    *,
+    options: dict | None = None,
 ) -> str:
     """Build a cache key from file content and parse options."""
     payload = {
         "version": __version__,
+        "suffix": Path(file_path).suffix.lower(),
+        "options": options,
         "digest": file_digest(file_path),
         "format": output_format,
         "force_heavy": force_heavy,
@@ -54,20 +58,25 @@ def load_cached_result(
     output_format: str,
     force_heavy: bool,
     force_fast: bool,
+    *,
+    key: str | None = None,
 ) -> Optional[dict]:
     """Load a cached parse result, returning None on cache miss/corruption."""
-    key = cache_key(file_path, output_format, force_heavy, force_fast)
+    key = key or cache_key(file_path, output_format, force_heavy, force_fast)
     cache_file = get_cache_dir() / f"{key}.json"
-    if not cache_file.exists():
-        return None
     try:
         result = json.loads(cache_file.read_text(encoding="utf-8"))
-        result = copy.deepcopy(result)
+        if not isinstance(result, dict) or not isinstance(result.get("content"), str):
+            return None
         metadata = result.setdefault("metadata", {})
+        # A digest may belong to two source paths, or to a new stdin file.
+        from .metadata import file_metadata
+
+        metadata.update(file_metadata(file_path))
         metadata["cache_hit"] = True
         metadata["cache_key"] = key
         return result
-    except Exception:
+    except (OSError, ValueError, TypeError, AttributeError):
         return None
 
 
@@ -77,20 +86,26 @@ def store_cached_result(
     force_heavy: bool,
     force_fast: bool,
     result: dict,
-) -> None:
-    """Store a parse result in the cache."""
-    key = cache_key(file_path, output_format, force_heavy, force_fast)
-    cache_dir = get_cache_dir()
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{key}.json"
-
-    payload = copy.deepcopy(result)
-    metadata = payload.setdefault("metadata", {})
-    metadata["cache_hit"] = False
-    metadata["cache_key"] = key
-    tmp_file = cache_file.with_name(f"{cache_file.name}.{uuid.uuid4().hex}.tmp")
-    tmp_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    tmp_file.replace(cache_file)
+    *,
+    key: str | None = None,
+) -> bool:
+    """Publish an entry atomically. A cache I/O failure is a nonfatal miss."""
+    tmp_file = None
+    try:
+        key = key or cache_key(file_path, output_format, force_heavy, force_fast)
+        directory = get_cache_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"{key}.json"
+        tmp_file = directory / f"{key}.json.{uuid.uuid4().hex}.tmp"
+        tmp_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        tmp_file.replace(target)
+        return True
+    except OSError:
+        return False
+    finally:
+        if tmp_file is not None:
+            with suppress(OSError):
+                tmp_file.unlink(missing_ok=True)
 
 
 def cache_info() -> dict:

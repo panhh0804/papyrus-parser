@@ -9,18 +9,12 @@ from typing import Any
 
 from .detector import detect_file_type
 
-try:
-    import fitz
-    HAS_FITZ = True
-except ImportError:
-    HAS_FITZ = False
-
 
 def _iso_timestamp(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
 
 
-def extract_metadata(file_path: str) -> dict[str, Any]:
+def file_metadata(file_path: str) -> dict[str, Any]:
     """Extract stable file and document metadata without doing full parsing."""
     path = Path(file_path)
     stat = path.stat()
@@ -35,14 +29,21 @@ def extract_metadata(file_path: str) -> dict[str, Any]:
         "created_at": _iso_timestamp(stat.st_ctime),
     }
 
+    return metadata
+
+
+def extract_metadata(file_path: str) -> dict[str, Any]:
+    metadata = file_metadata(file_path)
     if metadata["type"] == "pdf":
-        metadata.update(_pdf_metadata(str(path)))
+        metadata.update(_pdf_metadata(file_path))
 
     return metadata
 
 
 def _pdf_metadata(file_path: str) -> dict[str, Any]:
-    if not HAS_FITZ:
+    try:
+        import fitz
+    except ImportError:
         return {}
 
     doc = None

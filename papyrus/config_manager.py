@@ -4,8 +4,8 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
-from typing import Optional, List
 
 from .utils import print_compat
 
@@ -23,7 +23,7 @@ def _inject_hash(content: str, h: str) -> str:
     return content.rstrip() + f"\n\n<!-- papyrus-template-hash: {h} -->"
 
 
-def _extract_hash(content: str) -> Optional[str]:
+def _extract_hash(content: str) -> str | None:
     """Extract hash from existing file content."""
     m = _HASH_COMMENT_PATTERN.search(content)
     return m.group(1) if m else None
@@ -34,50 +34,96 @@ def _is_outdated(filepath: Path, current_content: str) -> bool:
     if not filepath.exists():
         return False
     existing = filepath.read_text(encoding="utf-8")
+    if _POLICY_START in existing:
+        existing = existing.split(_POLICY_START, 1)[1].split(_POLICY_END, 1)[0]
     existing_hash = _extract_hash(existing)
     if existing_hash is None:
-        return True  # Old file without hash = definitely outdated
+        # An exact copy managed by the skills CLI has no Papyrus hash.
+        return existing.strip() != current_content.strip()
     return existing_hash != _compute_hash(current_content)
 
-# Template for Codex/Kimi SKILL.md - shared between tools
-CODEX_KIMI_SKILL_TEMPLATE = """---
-name: papyrus
-description: Use this skill to read or parse documents (PDF, PPTX, DOCX, XLSX, Word, HTML). Avoids slow on-the-fly library installation by using a pre-installed universal document parser.
-keywords: ["pdf", "document", "parse", "pptx", "presentation", "parser"]
----
 
-# Document Parsing with Papyrus
+# Compact policy for AGENTS.md and CLAUDE.md.
+DOCUMENT_POLICY = """# Document Parsing with Papyrus
 
-When you need to read, extract, or analyze a document, use **`papyrus`** — a fast, pre-installed universal document parser.
+Prefer Papyrus for PDF, DOC/DOCX, PPTX, XLSX and HTML conversion, OCR,
+embedded images, and batches of mixed documents. Avoid installing parsing
+libraries on the fly when existing tools can do the job.
 
-## Supported Formats
+Read Markdown, plain text, README.md, AGENTS.md, SKILL.md, code, logs and
+configuration directly. Use standard text tools for searches and line ranges.
 
-- **PDF** (text-based and scanned/OCR)
-- **PPTX** (PowerPoint presentations)
-- **DOCX** (Word documents)
-- **XLSX** (Excel spreadsheets → Markdown tables)
-- **HTML** (web pages)
-- **Markdown** (`.md` files)
-- **Plain text** (`.txt`)
-
-## Basic Usage
-
-```bash
-papyrus <file_path>                     # To markdown (default)
-papyrus <file_path> --format json       # JSON output
-papyrus <file_path> -o output.md        # Save to file
-papyrus <file_path> --use-heavy         # OCR for scanned documents
-papyrus <file_path> --use-fast          # Quick parsing
-papyrus <file_path> -v                  # Verbose mode
-```
-
-## Smart Routing
-
-- **Fast Path** (default): Quick parsing with pymupdf4llm/markitdown (~100ms)
-- **Heavy Path** (--use-heavy): OCR with marker (5-30s, for scanned documents)
-
-Use `--use-heavy` when output is empty or garbled (indicates scanned PDF).
+- Run `papyrus report.pdf` for Markdown or add `--format json` for metadata.
+- Use `papyrus report.pdf --pages 1,3-5 --by-page` for original PDF page numbers.
+- Run `papyrus report.pdf notes.docx` for multiple files or `papyrus batch ./docs` for a directory.
+- Use `--use-fast` to skip OCR. If a scanned PDF is empty or garbled, try
+  `--use-heavy` when Marker is available.
+- Use `papyrus doctor` to check dependencies and cache access. Use `--no-cache`
+  to bypass the cache or set `PAPYRUS_CACHE_DIR` to a writable directory.
+- If Papyrus is unavailable or loses required structure, use a suitable
+  installed tool and verify the result against the source.
 """
+
+
+def _read_skill() -> str:
+    """Load the public skill from the installed wheel or a source checkout."""
+    package = Path(__file__).resolve().parent
+    path = package / "_skill" / "SKILL.md"
+    if not path.is_file() and (package.parent / "pyproject.toml").is_file():
+        path = package.parent / "skills" / "papyrus" / "SKILL.md"
+    return path.read_text(encoding="utf-8")
+
+
+SKILL_TEMPLATE = _read_skill()
+_POLICY_START = "<!-- papyrus:start -->"
+_POLICY_END = "<!-- papyrus:end -->"
+_LEGACY_HEADINGS = ("# Agent Guidelines for Document Processing", "# Document Parsing with Papyrus")
+
+
+def update_policy(path: Path) -> None:
+    """Replace only our marked block or an intact, hash-verified legacy template."""
+    old = path.read_bytes().decode("utf-8") if path.exists() else ""
+    newline = "\r\n" if "\r\n" in old else "\n"
+    policy = _inject_hash(DOCUMENT_POLICY, _compute_hash(DOCUMENT_POLICY))
+    block = f"{_POLICY_START}\n{policy}\n{_POLICY_END}".replace("\n", newline)
+    if _POLICY_START in old or _POLICY_END in old:
+        if old.count(_POLICY_START) != 1 or old.count(_POLICY_END) != 1:
+            raise ValueError(f"Ambiguous Papyrus policy markers in {path}")
+        start = old.index(_POLICY_START)
+        end = old.index(_POLICY_END, start) + len(_POLICY_END)
+        new = old[:start] + block + old[end:]
+    elif any(heading in old for heading in _LEGACY_HEADINGS):
+        start = min(old.index(heading) for heading in _LEGACY_HEADINGS if heading in old)
+        match = _HASH_COMMENT_PATTERN.search(old, start)
+        if (
+            not match
+            or _compute_hash(old[start : match.start()].replace("\r\n", "\n").rstrip() + "\n")
+            != match[1]
+        ):
+            raise ValueError(
+                f"Preserving customized Papyrus instructions in {path}. Merge manually."
+            )
+        new = old[:start] + block + old[match.end() :]
+    else:
+        new = old + (newline * 2 if old else "") + block + newline
+    if new != old:
+        path.write_bytes(new.encode("utf-8"))
+
+
+def _save_mcp_config(path: Path, original: bytes | None, content: str) -> None:
+    """Stage valid configuration beside the original and avoid clobbering concurrent edits."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    target = path.resolve()
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temp:
+        staging = Path(temp.name)
+    try:
+        staging.write_bytes(content.encode("utf-8"))
+        if (target.read_bytes() if target.exists() else None) != original:
+            raise ValueError(f"Configuration changed during setup: {path}. Retry setup.")
+        staging.replace(target)
+    finally:
+        staging.unlink(missing_ok=True)
+    print_compat(f"✓ Updated {path}")
 
 
 class ConfigManager:
@@ -97,29 +143,22 @@ class ConfigManager:
             "args": ["-m", "papyrus.mcp_server"],
         }
 
-    def check_all_configs(self) -> List[str]:
-        """Check which markdown config files are missing the template hash (outdated).
-
-        Returns:
-            List of human-readable descriptions of outdated configs.
-        """
-        outdated = []
-
-        # Files that receive template content with hash injection
+    def check_all_configs(self) -> list[str]:
+        """Compare managed templates, including shared Agent skills."""
         checks = [
-            ("Claude Code SKILL.md", self.home / ".claude" / "CLAUDE.md"),
-            ("Codex SKILL.md", self.home / ".codex" / "skills" / "papyrus" / "SKILL.md"),
-            ("Kimi SKILL.md", self.home / ".kimi-code" / "skills" / "papyrus" / "SKILL.md"),
-            ("AGENTS.md", self.home / "AGENTS.md"),
+            ("Claude Code CLAUDE.md", self.home / ".claude" / "CLAUDE.md", DOCUMENT_POLICY),
+            ("AGENTS.md", self.home / "AGENTS.md", DOCUMENT_POLICY),
+            ("Codex AGENTS.md", self.home / ".codex" / "AGENTS.md", DOCUMENT_POLICY),
         ]
-
-        for name, filepath in checks:
-            if filepath.exists():
-                content = filepath.read_text(encoding="utf-8")
-                if _extract_hash(content) is None:
-                    outdated.append(name)
-
-        return outdated
+        for name, folder in [
+            ("Codex", ".codex"),
+            ("Agents", ".agents"),
+            ("Kimi", ".kimi-code"),
+            ("Claude Code", ".claude"),
+        ]:
+            path = self.home / folder / "skills" / "papyrus" / "SKILL.md"
+            checks.append((f"{name} SKILL.md", path, SKILL_TEMPLATE))
+        return [name for name, path, template in checks if _is_outdated(path, template)]
 
     def setup_claude_code(self, mcp_mode: bool = False) -> bool:
         """Set up Claude Code to use Papyrus.
@@ -131,13 +170,10 @@ class ConfigManager:
             True if successful, False otherwise
         """
         try:
-            claude_dir = self.home / ".claude"
-            claude_dir.mkdir(exist_ok=True)
-
             if mcp_mode:
                 return self._setup_claude_code_mcp()
-            else:
-                return self._setup_claude_code_skill()
+            (self.home / ".claude").mkdir(exist_ok=True)
+            return self._setup_claude_code_skill()
         except Exception as e:
             print_compat(f"❌ Error setting up Claude Code: {e}")
             return False
@@ -146,89 +182,70 @@ class ConfigManager:
         """Set up Claude Code with SKILL.md approach."""
         claude_md = self.home / ".claude" / "CLAUDE.md"
 
-        content = """# Document Parsing with Papyrus
-
-When you need to **read or parse any document** (PDF, PPTX, DOCX, Word, HTML, Markdown, text), you **must** use the `papyrus` CLI tool. Do NOT install pymupdf, PyPDF2, pdfplumber, python-pptx, or other parsing libraries on-the-fly.
-
-## Supported Formats
-
-- **PDF** — both text-based and scanned/image-based
-- **PPTX** — PowerPoint presentations (2007+)
-- **DOCX** — Microsoft Word documents
-- **XLSX** — Excel spreadsheets (converts to Markdown tables)
-- **HTML** — web pages and HTML files
-- **Markdown** — `.md`, `.markdown` files
-- **Plain text** — `.txt` files
-
-## How to Use
-
-```bash
-# Basic: parse to markdown (auto-detects best strategy)
-papyrus <file_path>
-
-# Output as JSON (with metadata)
-papyrus <file_path> --format json
-
-# Save to file
-papyrus <file_path> -o result.md
-
-# Force OCR for scanned documents
-papyrus <file_path> --use-heavy
-
-# Force quick parsing (no OCR)
-papyrus <file_path> --use-fast
-
-# Verbose output (shows routing decision)
-papyrus <file_path> -v
-```
-
-## When to Use --use-heavy
-
-The heavy path (OCR with marker) is slower but better for:
-- Scanned PDFs (when output is empty or garbled)
-- Complex tables and multi-column layouts
-- Mathematical formulas
-- Documents with handwriting or annotations
-
-Default (fast path) is fine for:
-- Modern PDFs with selectable text
-- Simple documents
-- Quick previews
-"""
-
         try:
-            content = _inject_hash(content, _compute_hash(content))
-            claude_md.write_text(content, encoding="utf-8")
-            print_compat(f"✓ Created {claude_md}")
+            update_policy(claude_md)
+            print_compat(f"✓ Updated {claude_md}")
+            # Older installations may have a second, stale companion skill.
+            if (self.home / ".claude/skills/papyrus/SKILL.md").is_file():
+                return self.setup_skill("claude-code")
             return True
         except Exception as e:
-            print_compat(f"❌ Failed to write {claude_md}: {e}")
+            print_compat(f"❌ Failed to update {claude_md}: {e}")
             return False
 
     def _setup_claude_code_mcp(self) -> bool:
-        """Set up Claude Code with MCP approach."""
-        claude_json = self.home / ".claude" / "claude.json"
+        return self._setup_json_mcp(self.home / ".claude.json")
 
-        # Try to load existing config
-        config = {}
-        if claude_json.exists():
-            try:
-                config = json.loads(claude_json.read_text())
-            except Exception:
-                pass
+    def _setup_json_mcp(self, path: Path) -> bool:
+        """Register Papyrus in the client user file without replacing other settings."""
+        try:
+            raw = path.read_bytes() if path.exists() else None
+            config = json.loads(raw) if raw is not None else {}
+            if not isinstance(config, dict) or not isinstance(config.get("mcpServers", {}), dict):
+                raise ValueError("Expected a JSON object with an optional mcpServers object")
+            servers = config.setdefault("mcpServers", {})
+            if "papyrus" in servers:
+                if not isinstance(servers["papyrus"], dict):
+                    raise ValueError("Invalid existing mcpServers.papyrus entry")
+                print_compat(f"✓ Preserved existing Papyrus MCP entry in {path}")
+                return True
+            servers["papyrus"] = self._mcp_server_config()
+            _save_mcp_config(path, raw, json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+            return True
+        except (OSError, ValueError) as exc:
+            print_compat(f"Failed to update {path}: {exc}")
+            return False
 
-        # Add MCP server config
-        if "mcpServers" not in config:
-            config["mcpServers"] = {}
-
-        config["mcpServers"]["papyrus"] = self._mcp_server_config()
+    def _setup_toml_mcp(self, path: Path) -> bool:
+        """Inspect actual TOML keys and append only the Papyrus table, retaining comments."""
+        try:
+            import tomllib
+        except ModuleNotFoundError:  # Python 3.10
+            import tomli as tomllib
 
         try:
-            claude_json.write_text(json.dumps(config, indent=2), encoding="utf-8")
-            print_compat(f"✓ Updated {claude_json}")
+            raw = path.read_bytes() if path.exists() else None
+            original = (raw or b"").decode("utf-8")
+            servers = tomllib.loads(original).get("mcp_servers", {})
+            if not isinstance(servers, dict):
+                raise ValueError("Expected mcp_servers to be a table")
+            if "papyrus" in servers:
+                if not isinstance(servers["papyrus"], dict):
+                    raise ValueError("Invalid existing mcp_servers.papyrus entry")
+                print_compat(f"✓ Preserved existing Papyrus MCP entry in {path}")
+                return True
+            newline = "\r\n" if "\r\n" in original else "\n"
+            lines = ["[mcp_servers.papyrus]"]
+            for key, value in self._mcp_server_config().items():
+                lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
+            separator = newline if original and not original.endswith("\n") else ""
+            content = original + separator + newline.join(lines) + newline
+            # Reparse before publishing. An inline parent table cannot be extended.
+            tomllib.loads(content)
+            _save_mcp_config(path, raw, content)
             return True
-        except Exception as e:
-            print_compat(f"❌ Failed to write {claude_json}: {e}")
+        except (OSError, ValueError) as exc:
+            print_compat(f"Failed to update {path}: {exc}")
             return False
 
     def setup_codex(self, mcp_mode: bool = False) -> bool:
@@ -251,153 +268,10 @@ Default (fast path) is fine for:
 
     def _setup_codex_skill(self) -> bool:
         """Set up Codex with SKILL.md approach."""
-        skills_dir = self.home / ".codex" / "skills" / "papyrus"
-        skills_dir.mkdir(parents=True, exist_ok=True)
-
-        skill_md = skills_dir / "SKILL.md"
-
-        content = """---
-name: papyrus
-description: Use this skill to read or parse documents (PDF, PPTX, DOCX, XLSX, Word, HTML). Avoids slow on-the-fly library installation by using a pre-installed universal document parser.
-keywords: ["pdf", "document", "parse", "pptx", "presentation", "parser"]
----
-
-# Document Parsing with Papyrus
-
-When you need to read, extract, or analyze a document, use **`papyrus`** — a fast, pre-installed universal document parser. This avoids the overhead of discovering and installing parsing libraries on-the-fly.
-
-## Supported Formats
-
-- **PDF** (text-based and scanned/OCR)
-- **PPTX** (PowerPoint presentations)
-- **DOCX** (Word documents)
-- **XLSX** (Excel spreadsheets → Markdown tables)
-- **HTML** (web pages)
-- **Markdown** (`.md` files)
-- **Plain text** (`.txt`)
-
-## Basic Usage
-
-```bash
-# Parse document to markdown (default, fast)
-papyrus <file_path>
-
-# Output as JSON (includes metadata)
-papyrus <file_path> --format json
-
-# Save to file
-papyrus <file_path> -o output.md
-
-# Use OCR for scanned documents
-papyrus <file_path> --use-heavy
-
-# Quick mode (no OCR analysis)
-papyrus <file_path> --use-fast
-
-# Verbose (shows which parser was chosen)
-papyrus <file_path> -v
-```
-
-## Smart Routing
-
-Papyrus automatically chooses the right parsing strategy:
-
-- **Fast Path** (default): Uses `pymupdf4llm` and `markitdown`
-  - Speed: ~100ms per document
-  - Best for: Modern PDFs, DOCX, HTML, presentations
-  - Requirements: Minimal dependencies
-
-- **Heavy Path** (OCR): Uses `marker` with optical character recognition
-  - Speed: 5-30 seconds depending on document size
-  - Best for: Scanned PDFs, complex tables, formulas
-  - Requirements: PyTorch, model download (~500MB on first use)
-
-## Example Workflows
-
-### Read a homework PDF
-```bash
-papyrus homework.pdf
-```
-
-### Extract presentation slides to JSON
-```bash
-papyrus presentation.pptx --format json
-```
-
-### Parse scanned document with OCR
-```bash
-# If normal parsing gives empty/garbled output:
-papyrus scanned_exam.pdf --use-heavy
-```
-
-### Extract multiple pages from PDF
-```bash
-papyrus large_report.pdf | head -100  # First 100 lines
-```
-
-## When Output Looks Wrong
-
-If you see empty output or garbled text:
-1. Try `--use-heavy` flag for OCR processing
-2. Check file format: `papyrus <file> -v` shows which parser was used
-3. Make sure the file is readable and not corrupted
-
-## Performance Tips
-
-- First run with `--use-heavy` is slower due to model download (~500MB)
-- Use `--use-fast` explicitly if you know the document doesn't need OCR
-- Batch multiple documents to reuse cached models
-
----
-
-**Papyrus** is pre-installed and available globally. Location: `$HOME/papyrus/venv/bin/papyrus`
-"""
-
-        try:
-            content = _inject_hash(content, _compute_hash(content))
-            skill_md.write_text(content, encoding="utf-8")
-            print_compat(f"✓ Created {skill_md}")
-            return True
-        except Exception as e:
-            print_compat(f"❌ Failed to write {skill_md}: {e}")
-            return False
+        return self.setup_skill("codex")
 
     def _setup_codex_mcp(self) -> bool:
-        """Set up Codex with MCP approach."""
-        codex_dir = self.home / ".codex"
-        codex_dir.mkdir(parents=True, exist_ok=True)
-        codex_config = codex_dir / "config.toml"
-
-        # Read existing config
-        config_content = ""
-        if codex_config.exists():
-            config_content = codex_config.read_text()
-
-        # Check if papyrus MCP is already configured
-        if "papyrus" in config_content and "[mcp_servers]" in config_content:
-            print_compat(f"✓ Papyrus MCP already configured in {codex_config}")
-            return True
-
-        # Add MCP server configuration for the current Python environment.
-        command = json.dumps(self._python_command())
-        mcp_config = f"""
-[mcp_servers.papyrus]
-command = {command}
-args = ["-m", "papyrus.mcp_server"]
-"""
-
-        if "[mcp_servers]" not in config_content:
-            config_content += "\n[mcp_servers]\n"
-
-        config_content += mcp_config
-
-        try:
-            codex_config.write_text(config_content, encoding="utf-8")
-            print_compat(f"✓ Updated {codex_config}")
-            return True
-        except Exception as e:
-            print_compat(f"❌ Failed to write {codex_config}: {e}")
-            return False
+        return self._setup_toml_mcp(self.home / ".codex" / "config.toml")
 
     def setup_kimi(self, mcp_mode: bool = False) -> bool:
         """Set up Kimi Code to use Papyrus.
@@ -418,255 +292,61 @@ args = ["-m", "papyrus.mcp_server"]
             return False
 
     def _setup_kimi_skill(self) -> bool:
-        """Set up Kimi Code with SKILL.md approach (copy from Codex)."""
-        kimi_skills_dir = self.home / ".kimi-code" / "skills" / "papyrus"
-        kimi_skills_dir.mkdir(parents=True, exist_ok=True)
+        return self.setup_skill("kimi")
 
-        # Copy from Codex SKILL.md
-        codex_skill = self.home / ".codex" / "skills" / "papyrus" / "SKILL.md"
-
-        if not codex_skill.exists():
-            # If Codex not set up yet, create directly
-            return self._setup_kimi_skill_direct()
-
-        try:
-            kimi_skill = kimi_skills_dir / "SKILL.md"
-            kimi_skill.write_text(codex_skill.read_text())
-            print_compat(f"✓ Created {kimi_skill}")
-            return True
-        except Exception as e:
-            print_compat(f"❌ Failed to set up Kimi SKILL.md: {e}")
-            return False
-
-    def _setup_kimi_skill_direct(self) -> bool:
-        """Set up Kimi Code SKILL.md directly."""
-        kimi_skills_dir = self.home / ".kimi-code" / "skills" / "papyrus"
-        kimi_skills_dir.mkdir(parents=True, exist_ok=True)
-
-        # Use the same content as Codex
-        return self._setup_codex_skill_content(
-            kimi_skills_dir / "SKILL.md"
-        )
-
-    def _setup_codex_skill_content(self, filepath: Path) -> bool:
-        """Helper to write Codex SKILL.md content to a file."""
-        content = """---
-name: papyrus
-description: Use this skill to read or parse documents (PDF, PPTX, DOCX, XLSX, Word, HTML). Avoids slow on-the-fly library installation by using a pre-installed universal document parser.
-keywords: ["pdf", "document", "parse", "pptx", "presentation", "parser"]
----
-
-# Document Parsing with Papyrus
-
-When you need to read, extract, or analyze a document, use **`papyrus`** — a fast, pre-installed universal document parser.
-
-## Supported Formats
-
-- **PDF** (text-based and scanned/OCR)
-- **PPTX** (PowerPoint presentations)
-- **DOCX** (Word documents)
-- **XLSX** (Excel spreadsheets → Markdown tables)
-- **HTML** (web pages)
-- **Markdown** (`.md` files)
-- **Plain text** (`.txt`)
-
-## Basic Usage
-
-```bash
-papyrus <file_path>                     # To markdown (default)
-papyrus <file_path> --format json       # JSON output
-papyrus <file_path> -o output.md        # Save to file
-papyrus <file_path> --use-heavy         # OCR for scanned documents
-papyrus <file_path> --use-fast          # Quick parsing
-papyrus <file_path> -v                  # Verbose mode
-```
-
-## Smart Routing
-
-- **Fast Path** (default): Quick parsing with pymupdf4llm/markitdown (~100ms)
-- **Heavy Path** (--use-heavy): OCR with marker (5-30s, for scanned documents)
-
-Use `--use-heavy` when output is empty or garbled (indicates scanned PDF).
-"""
-
-        try:
-            content = _inject_hash(content, _compute_hash(content))
-            filepath.write_text(content, encoding="utf-8")
-            print_compat(f"✓ Created {filepath}")
-            return True
-        except Exception as e:
-            print_compat(f"❌ Failed to write {filepath}: {e}")
-            return False
+    def setup_skill(self, agent: str) -> bool:
+        """Install just the skill, without changing agent policy or MCP settings."""
+        folders = {
+            "codex": (".codex", ".agents"),
+            "claude-code": (".claude",),
+            "kimi": (".kimi-code",),
+        }[agent]
+        pending = []
+        content = SKILL_TEMPLATE
+        managed = _inject_hash(content, _compute_hash(content))
+        # Check all destinations before changing either of the Codex copies.
+        for folder in folders:
+            path = self.home / folder / "skills" / "papyrus" / "SKILL.md"
+            if path.exists():
+                original = path.read_text(encoding="utf-8")
+                if original.strip() in (content.strip(), managed.strip()):
+                    print_compat(f"✓ Existing skill matches {path}")
+                    continue
+                match = _HASH_COMMENT_PATTERN.search(original)
+                if original.strip() and (
+                    not match
+                    or original[match.end() :].strip()
+                    or _compute_hash(original[: match.start()].rstrip() + "\n") != match[1]
+                ):
+                    print_compat(f"Preserving customized skill at {path}. Merge manually.")
+                    return False
+            pending.append(path)
+        for path in pending:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(managed, encoding="utf-8")
+            print_compat(f"✓ Updated {path}")
+        return True
 
     def _setup_kimi_mcp(self) -> bool:
-        """Set up Kimi Code with MCP approach."""
-        kimi_dir = self.home / ".kimi-code"
-        kimi_dir.mkdir(parents=True, exist_ok=True)
-        kimi_config = kimi_dir / "config.toml"
-
-        # Read existing config
-        config_content = ""
-        if kimi_config.exists():
-            config_content = kimi_config.read_text()
-
-        # Check if papyrus MCP is already configured
-        if "papyrus" in config_content and "[mcp_servers]" in config_content:
-            print_compat(f"✓ Papyrus MCP already configured in {kimi_config}")
-            return True
-
-        # Add MCP server configuration for the current Python environment.
-        command = json.dumps(self._python_command())
-        mcp_config = f"""
-[mcp_servers.papyrus]
-command = {command}
-args = ["-m", "papyrus.mcp_server"]
-"""
-
-        if "[mcp_servers]" not in config_content:
-            config_content += "\n[mcp_servers]\n"
-
-        config_content += mcp_config
-
-        try:
-            kimi_config.write_text(config_content, encoding="utf-8")
-            print_compat(f"✓ Updated {kimi_config}")
-            return True
-        except Exception as e:
-            print_compat(f"❌ Failed to write {kimi_config}: {e}")
+        """Use Kimi CLI's JSON file and maintain the legacy integration only if present."""
+        if not self._setup_json_mcp(self.home / ".kimi" / "mcp.json"):
             return False
+        legacy = self.home / ".kimi-code" / "config.toml"
+        return not legacy.exists() or self._setup_toml_mcp(legacy)
 
     def setup_agents_md(self) -> bool:
-        """Create AGENTS.md in home directory for Codex."""
+        """Maintain the home policy and migrate an existing Codex Papyrus policy."""
+        paths = [self.home / "AGENTS.md"]
+        codex = self.home / ".codex" / "AGENTS.md"
         try:
-            agents_md = self.home / "AGENTS.md"
-
-            content = """# Agent Guidelines for Document Processing
-
-## Document Parsing Policy
-
-Whenever you need to **read, parse, or extract content from documents**, use **`papyrus`** — a universal document parser already installed and available globally.
-
-### Why Papyrus?
-
-- **Pre-installed** — No `pip install` delays
-- **Universal** — Handles PDF, PPTX, DOCX, XLSX, HTML, Markdown, plain text
-- **Intelligent** — Automatically chooses fast or OCR-based parsing
-- **Consistent** — Same tool across Claude Code, Codex, Kimi, and other AI agents
-
-### Command Syntax
-
-```bash
-# Basic: parse to markdown (auto-select strategy)
-papyrus <file_path>
-
-# Output as JSON (structured data + metadata)
-papyrus <file_path> --format json
-
-# Save to file
-papyrus <file_path> -o output.md
-
-# Force OCR for scanned documents
-papyrus <file_path> --use-heavy
-
-# Force quick parsing
-papyrus <file_path> --use-fast
-
-# Verbose output (shows which parser was chosen)
-papyrus <file_path> -v
-```
-
-### Supported Document Types
-
-- **PDF** — Both text-based and scanned/image-based PDFs
-- **PPTX** — PowerPoint presentations (2007+)
-- **DOCX** — Microsoft Word documents
-- **XLSX** — Excel spreadsheets (converts to Markdown tables)
-- **HTML** — Web pages and HTML files
-- **Markdown** — `.md`, `.markdown` files
-- **Plain Text** — `.txt`, `.text` files
-
-### Smart Routing Rules
-
-**Use Fast Path (default)** for:
-- Modern PDFs with selectable text
-- PPTX presentations
-- DOCX / XLSX files
-- HTML and Markdown
-- Quick document previews
-
-**Use Heavy Path (`--use-heavy`)** for:
-- Scanned PDFs (when regular output is empty/garbled)
-- Documents with complex table layouts
-- PDFs with mathematical formulas
-- Documents with handwriting or annotations
-
-### Examples
-
-#### 1. Read a homework PDF
-```bash
-papyrus homework.pdf
-# Output goes to stdout as markdown
-```
-
-#### 2. Extract slides from PowerPoint
-```bash
-papyrus presentation.pptx --format json > slides.json
-```
-
-#### 3. Process scanned document with OCR
-```bash
-papyrus scanned_form.pdf --use-heavy
-```
-
-#### 4. Extract and save document
-```bash
-papyrus research_paper.pdf -o paper_content.md
-```
-
-### What NOT to Do
-
-❌ **Never** run these commands:
-```bash
-pip install pymupdf
-pip install PyPDF2
-pip install pdfplumber
-pip install python-pptx
-pip install pdf2image
-pip install python-docx
-```
-
-Papyrus already handles all of these — using it saves time and avoids version conflicts.
-
-### Error Handling
-
-| Problem | Solution |
-|---------|----------|
-| No text output | Try `papyrus <file> --use-heavy` for OCR |
-| Slow performance | Use `papyrus <file> --use-fast` to skip OCR |
-| Garbled output | Check file format: `papyrus <file> -v` |
-| "Command not found" | Reload shell or verify PATH includes `$HOME/papyrus/venv/bin` |
-
-### Performance Tips
-
-- **First run slower** — Heavy path downloads models (~500MB) on first use
-- **Batch documents** — Multiple files reuse cached models
-- **Use `--use-fast`** — If you know the document doesn't need OCR
-- **Disable GPU** — For headless environments: `CUDA_VISIBLE_DEVICES=-1 papyrus ...`
-
----
-
-**Installation Path**: run `command -v papyrus` to see the active executable.
-**Available globally** — `papyrus` should be in your PATH via your active Python environment or shell profile.
-
-For detailed documentation, see:
-- `$HOME/papyrus/README.md` — Full feature reference
-- `$HOME/papyrus/MCP_SETUP.md` — MCP server integration guide
-"""
-
-            content = _inject_hash(content, _compute_hash(content))
-            agents_md.write_text(content, encoding="utf-8")
-            print_compat(f"✓ Created {agents_md}")
+            if codex.is_file():
+                text = codex.read_text(encoding="utf-8")
+                if _POLICY_START in text or any(heading in text for heading in _LEGACY_HEADINGS):
+                    paths.append(codex)
+            for path in paths:
+                update_policy(path)
+                print_compat(f"✓ Updated {path}")
             return True
-        except Exception as e:
-            print_compat(f"❌ Failed to write {agents_md}: {e}")
+        except (OSError, ValueError) as e:
+            print_compat(f"❌ Failed to update AGENTS.md: {e}")
             return False

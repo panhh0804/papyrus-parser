@@ -1,17 +1,18 @@
 """Heavy path: advanced parsing using marker for complex PDFs."""
 
-import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Any
 import subprocess
-import sys
+from .quiet import suppress_library_stdout
 
-try:
-    from marker.converters.pdf import PdfConverter
+
+@lru_cache(maxsize=1)
+def _marker_models():
+    """Load weights on the first OCR request in each process."""
     from marker.models import create_model_dict
-    HAS_MARKER = True
-except ImportError:
-    HAS_MARKER = False
+
+    return create_model_dict()
 
 
 def parse_with_marker(
@@ -36,24 +37,15 @@ def parse_with_marker(
     if path.suffix.lower() != ".pdf":
         raise ValueError(f"Heavy path (marker) only supports PDFs, got: {path.suffix}")
 
-    if not HAS_MARKER:
-        raise ImportError(
-            "marker-pdf not installed. To use heavy path, run:\n"
-            "  pip install marker-pdf\n"
-            "Or for additional features:\n"
-            "  pip install 'papyrus[heavy]'"
-        )
-
     try:
-        # Initialize models (this may take a while on first run)
-        model_dict = create_model_dict()
+        # The lock covers imports, model construction and inference. Marker
+        # shares models across requests and must not write to the MCP stream.
+        with suppress_library_stdout():
+            from marker.converters.pdf import PdfConverter
 
-        # Convert PDF to markdown
-        converter = PdfConverter(
-            artifact_dict=model_dict,
-        )
-        rendered = converter(file_path)
-        content = rendered.markdown
+            converter = PdfConverter(artifact_dict=_marker_models())
+            rendered = converter(file_path)
+            content = rendered.markdown
 
         if output_format == "json":
             return {
@@ -63,7 +55,7 @@ def parse_with_marker(
                     "file": path.name,
                     "size_bytes": path.stat().st_size,
                     "parser": "marker",
-                    "pages": rendered.num_pages if hasattr(rendered, 'num_pages') else None,
+                    "pages": rendered.num_pages if hasattr(rendered, "num_pages") else None,
                 },
             }
 
@@ -72,6 +64,8 @@ def parse_with_marker(
             "format": "markdown",
         }
 
+    except ImportError:
+        raise
     except Exception as e:
         raise RuntimeError(f"Marker parsing failed: {str(e)}") from e
 

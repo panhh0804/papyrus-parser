@@ -5,18 +5,17 @@ import sys
 import json
 import tempfile
 import traceback
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from threading import Lock
 from typing import Optional
 
 import click
 
 from . import __version__
 from .cache import cache_info, cache_key, clear_cache, load_cached_result, store_cached_result
-from .detector import detect_file_type, is_scanned_document
+from .detector import detect_file_type
 from .errors import (
-    MissingDependencyError,
     UnsupportedFormatError,
     ensure_non_empty_output,
     friendly_error_message,
@@ -38,6 +37,9 @@ def _do_parse(
     force_heavy: bool,
     force_fast: bool,
     verbose: bool,
+    numbers: list[int] | None = None,
+    by_page: bool = False,
+    page_markers: bool = False,
 ) -> dict:
     """Inner parse routine without retry logic."""
     if output_format not in {"markdown", "json"}:
@@ -50,57 +52,40 @@ def _do_parse(
         echo(f"📄 File: {file_path}", err=True)
         echo(f"📋 Type: {file_type}", err=True)
 
-    route = route_file(file_path, force_heavy=force_heavy, force_fast=force_fast)
+    route = route_file(file_path, force_heavy=force_heavy, force_fast=force_fast, pages=numbers)
     if route == "unsupported":
         raise UnsupportedFormatError(f"Unsupported file type: {file_type}")
     if verbose:
         reason = get_path_reason(route, file_path)
         echo(f"🔄 {reason}", err=True)
-        show_document_progress(file_path, file_type=file_type)
+        if numbers is None:
+            show_document_progress(file_path, file_type=file_type)
+        else:
+            echo(f"Selected {len(numbers)} PDF pages", err=True)
+
+    def parse(heavy):
+        if numbers is not None:
+            from .pdf_pages import parse_pages
+
+            return parse_pages(file_path, numbers, output_format, heavy, by_page, page_markers)
+        parser = parse_with_marker if heavy else parse_with_fast_path
+        return parser(file_path, output_format=output_format)
+
     if route == "heavy":
         try:
-            result = parse_with_marker(file_path, output_format=output_format)
-        except ImportError as e:
-            # Fallback to fast path if marker is not installed
-            if force_heavy:
-                secho(
-                    "⚠️  Marker (OCR) unavailable, falling back to fast parser",
-                    fg="yellow",
-                    err=True,
-                )
-                echo(
-                    f"   Reason: {str(e)[:80]}",
-                    err=True,
-                )
-            elif verbose:
-                secho(
-                    "⚠️  Marker (OCR) unavailable, falling back to fast parser",
-                    fg="yellow",
-                    err=True,
-                )
-                echo(
-                    f"   Reason: {str(e)[:80]}",
-                    err=True,
-                )
-            result = parse_with_fast_path(file_path, output_format=output_format)
-        except Exception as e:
-            # Any other heavy-path failure (OOM, timeout, corrupt page) falls
-            # back to fast path unless the user explicitly requested heavy.
-            if force_heavy:
+            result = parse(True)
+        except Exception as exc:
+            if force_heavy and not isinstance(exc, ImportError):
                 raise
-            if verbose:
+            if force_heavy or verbose:
                 secho(
-                    "⚠️  Heavy parser failed, falling back to fast parser...",
+                    f"Marker unavailable, using fast parser: {str(exc)[:100]}",
                     fg="yellow",
                     err=True,
                 )
-                echo(
-                    f"   Reason: {str(e)[:80]}",
-                    err=True,
-                )
-            result = parse_with_fast_path(file_path, output_format=output_format)
+            result = parse(False)
     else:
-        result = parse_with_fast_path(file_path, output_format=output_format)
+        result = parse(False)
     ensure_non_empty_output(result, file_path)
     return result
 
@@ -125,8 +110,10 @@ def _format_parse_error(file_path: str, original_err: Exception, retry_err: Exce
         f"  2. Re-download or re-copy the file if it might be incomplete\n"
         f"  3. Close other programs that may have the file open\n"
         f"  4. For password-protected PDFs, unlock them first\n"
-        f"  5. Try --use-fast explicitly: papyrus \"{file_path}\" --use-fast"
+        f'  5. Try --use-fast explicitly: papyrus "{file_path}" --use-fast'
     )
+
+
 def parse_document(
     file_path: str,
     output_format: str = "markdown",
@@ -137,6 +124,11 @@ def parse_document(
     image_dir: Optional[str] = None,
     image_reference_dir: Optional[str] = None,
     verbose: bool = False,
+    pages: str | None = None,
+    by_page: bool = False,
+    page_markers: bool = False,
+    info: bool = False,
+    toc: bool = False,
 ) -> dict:
     """
     Parse a document and return content.
@@ -150,6 +142,11 @@ def parse_document(
         extract_images_flag: Extract embedded images to disk
         image_dir: Directory for extracted images
         image_reference_dir: Directory used to build Markdown-relative paths
+        pages: One-based PDF page numbers or ranges, e.g. "2,4-7"
+        by_page: Include page records in JSON
+        page_markers: Add HTML page comments to text
+        info: Read metadata and native PDF character counts
+        toc: Read PDF bookmarks
         verbose: Show detailed parsing information
     Returns:
         Dict with "content" and "format" keys
@@ -166,72 +163,90 @@ def parse_document(
     if not os.access(file_path, os.R_OK):
         raise PermissionError(f"Cannot read file (permission denied): {file_path}")
     validate_document_file(file_path)
+    if force_fast and force_heavy:
+        raise ValueError("Cannot use both --use-heavy and --use-fast")
+    if output_format not in ("markdown", "json"):
+        raise ValueError(f"Unsupported output format: {output_format}")
+    kind = detect_file_type(file_path)
+    paginated = pages is not None or by_page or page_markers
+    if (paginated or toc) and kind != "pdf":
+        raise ValueError("--pages, --by-page, --page-markers and --toc require a PDF")
+    if info or toc:
+        if extract_images_flag or by_page or page_markers:
+            raise ValueError("Preview cannot be combined with image extraction or page formatting")
+        from .pdf_pages import preview
+
+        return preview(file_path, output_format, info, toc, pages)
+
+    numbers = None
+    if paginated:
+        from .pdf_pages import selected_pages
+
+        numbers = selected_pages(file_path, pages)
+    if by_page:
+        output_format = "json"
+
     if use_cache is None:
-        use_cache = bool(load_config().get("cache", True))
+        use_cache = kind not in {"txt", "markdown"} and load_config()["cache"]
+
+    result = key = None
     if use_cache:
-        cached = load_cached_result(file_path, output_format, force_heavy, force_fast)
-        if cached is not None:
-            if verbose:
-                echo("⚡ Cache hit", err=True)
-            return _maybe_extract_images(
-                cached,
-                file_path,
-                output_format,
-                extract_images_flag,
-                image_dir,
-                image_reference_dir,
-                verbose,
-            )
-    try:
-        result = _do_parse(file_path, output_format, force_heavy, force_fast, verbose)
-        result = merge_metadata(result, file_path)
-        if use_cache:
-            metadata = result.setdefault("metadata", {})
-            metadata["cache_hit"] = False
-            metadata["cache_key"] = cache_key(file_path, output_format, force_heavy, force_fast)
-            store_cached_result(file_path, output_format, force_heavy, force_fast, result)
-        return _maybe_extract_images(
-            result,
-            file_path,
-            output_format,
-            extract_images_flag,
-            image_dir,
-            image_reference_dir,
-            verbose,
+        options = (
+            {"pages": numbers, "by_page": by_page, "markers": page_markers} if paginated else None
         )
-    except Exception as first_err:
-        err_msg = str(first_err)
-        is_premature_close = "premature close" in err_msg.lower()
-        is_stream_error = "stream" in err_msg.lower() and ("close" in err_msg.lower() or "read" in err_msg.lower())
-        if (is_premature_close or is_stream_error) and not force_fast:
+        try:
+            key = cache_key(file_path, output_format, force_heavy, force_fast, options=options)
+            result = load_cached_result(file_path, output_format, force_heavy, force_fast, key=key)
+        except OSError as exc:
+            key = None
             if verbose:
-                secho(
-                    "⚠️  Parser failed with stream error, retrying with fast parser...",
-                    fg="yellow",
-                    err=True,
-                )
+                echo(f"Cache unavailable: {exc}", err=True)
+    if result is not None:
+        if verbose:
+            echo("⚡ Cache hit", err=True)
+    else:
+
+        def parse(heavy, fast):
+            return _do_parse(
+                file_path, output_format, heavy, fast, verbose, numbers, by_page, page_markers
+            )
+
+        try:
+            result = parse(force_heavy, force_fast)
+        except Exception as first_err:
+            msg = str(first_err).lower()
+            stream_error = "stream" in msg and ("close" in msg or "read" in msg)
+            if force_fast or force_heavy or not ("premature close" in msg or stream_error):
+                raise
+            if verbose:
+                echo("Stream error, retrying with fast parser", err=True)
             try:
-                result = _do_parse(file_path, output_format, force_heavy, True, verbose)
-                result = merge_metadata(result, file_path)
-                if use_cache:
-                    metadata = result.setdefault("metadata", {})
-                    metadata["cache_hit"] = False
-                    metadata["cache_key"] = cache_key(file_path, output_format, force_heavy, True)
-                    store_cached_result(file_path, output_format, force_heavy, True, result)
-                return _maybe_extract_images(
-                    result,
-                    file_path,
-                    output_format,
-                    extract_images_flag,
-                    image_dir,
-                    image_reference_dir,
-                    verbose,
-                )
+                result = parse(False, True)
             except Exception as retry_err:
                 raise RuntimeError(
                     _format_parse_error(file_path, first_err, retry_err)
                 ) from retry_err
-        raise
+        result = merge_metadata(result, file_path)
+        if key:
+            result["metadata"].update(cache_hit=False, cache_key=key)
+            try:
+                saved = store_cached_result(
+                    file_path, output_format, force_heavy, force_fast, result, key=key
+                )
+            except OSError:
+                saved = False
+            if not saved and verbose:
+                echo("Cache write failed. Continuing without cache.", err=True)
+
+    return _maybe_extract_images(
+        result,
+        file_path,
+        output_format,
+        extract_images_flag,
+        image_dir,
+        image_reference_dir,
+        verbose,
+    )
 
 
 def _maybe_extract_images(
@@ -248,7 +263,12 @@ def _maybe_extract_images(
         return result
 
     target_dir = image_dir or str(default_image_dir(file_path))
-    images = extract_images(file_path, target_dir, reference_dir=image_reference_dir)
+    images = extract_images(
+        file_path,
+        target_dir,
+        reference_dir=image_reference_dir,
+        pages=result.get("metadata", {}).get("selected_pages"),
+    )
     result.setdefault("assets", {})["images"] = images
     metadata = result.setdefault("metadata", {})
     metadata["images_extracted"] = len(images)
@@ -310,7 +330,14 @@ def _write_or_echo(output_text: str, output: Optional[str], stdout: bool, verbos
 
 
 @click.command()
-@click.argument("file_path", type=click.Path(exists=False))
+@click.argument("file_paths", nargs=-1, required=True, type=click.Path())
+@click.option("--pages", help="PDF pages, starting at 1. Example: 1,3-5")
+@click.option("--by-page", is_flag=True, help="Return JSON with one record per PDF page.")
+@click.option("--page-markers", is_flag=True, help="Insert PDF page comments in the text.")
+@click.option(
+    "--info", is_flag=True, help="Show metadata and PDF character counts without conversion."
+)
+@click.option("--toc", is_flag=True, help="List embedded PDF bookmarks without conversion.")
 @click.option(
     "--format",
     "-f",
@@ -349,9 +376,7 @@ def _write_or_echo(output_text: str, output: Optional[str], stdout: bool, verbos
     help="Show detailed parsing information",
 )
 @click.option(
-    "--no-cache",
-    is_flag=True,
-    help="Disable the content-addressed parse cache for this run",
+    "--cache/--no-cache", default=None, help="Override caching. Plain text skips it by default."
 )
 @click.option(
     "--extract-images",
@@ -365,80 +390,160 @@ def _write_or_echo(output_text: str, output: Optional[str], stdout: bool, verbos
     help="Directory for --extract-images (default: <output>_images or <input>_images)",
 )
 def main(
-    file_path: str,
+    file_paths: tuple[str, ...],
     format: Optional[str],
     output: Optional[str],
     stdout: bool,
     use_heavy: bool,
     use_fast: bool,
     verbose: bool,
-    no_cache: bool,
+    cache: Optional[bool],
     extract_images: bool,
     image_dir: Optional[str],
+    pages: Optional[str],
+    by_page: bool,
+    page_markers: bool,
+    info: bool,
+    toc: bool,
 ):
+    """Parse one or more documents to Markdown or JSON.
+
+    \b
+    papyrus homework.pdf --pages 1,3-5 --by-page
+    papyrus --format json report.pdf slides.pptx -o results.json
+    papyrus --info --toc report.pdf
     """
-    Parse documents to markdown or JSON.
+    config = load_config()
+    if by_page and format == "markdown":
+        raise click.UsageError("--by-page requires JSON. Use --page-markers for Markdown.")
+    if file_paths.count("-") > 1:
+        raise click.UsageError("Standard input can be read only once.")
+    if image_dir and len(file_paths) > 1:
+        raise click.UsageError("Use --image-dir only with a single input.")
+    output_format = "json" if by_page else format or config["format"]
+    multiple = len(file_paths) > 1
+    target = output if not stdout else None
+    if target and any(Path(f).resolve() == Path(target).resolve() for f in file_paths if f != "-"):
+        raise click.UsageError("Output must be different from every input file.")
+    force_heavy, force_fast = _parser_flags(use_heavy, use_fast, config)
+    results = []
+    failed = False
+    for index, source in enumerate(file_paths, 1):
+        try:
+            with _input_file_from_cli(source) as real_path:
+                assets = image_dir
+                if extract_images and not assets:
+                    if multiple:
+                        parent = Path(target).parent if target else Path.cwd()
+                        assets = str(parent / f"{index}-{Path(real_path).name}_images")
+                    else:
+                        assets = str(default_image_dir(real_path, target))
+                result = parse_document(
+                    real_path,
+                    output_format=output_format,
+                    force_heavy=force_heavy,
+                    force_fast=force_fast,
+                    use_cache=cache,
+                    extract_images_flag=extract_images,
+                    image_dir=assets,
+                    image_reference_dir=str(Path(target).parent if target else Path.cwd()),
+                    verbose=verbose,
+                    pages=pages,
+                    by_page=by_page,
+                    page_markers=page_markers,
+                    info=info,
+                    toc=toc,
+                )
+        except Exception as exc:
+            message = friendly_error_message(exc, source)
+            click.secho(f"Error: {message}", fg="red", err=True)
+            if verbose:
+                traceback.print_exc(file=sys.stderr)
+            if not multiple:
+                raise click.exceptions.Exit(1)
+            failed = True
+            result = {"error": message}
+        if multiple:
+            result["source"] = source
+        results.append(result)
 
-    Automatically routes to fast (pymupdf4llm/markitdown) or heavy (marker) parser
-    based on document characteristics. Supports PDFs, DOCX, and more.
-
-    Examples:
-        papyrus homework.pdf
-        papyrus report.pdf --format json --output result.json
-        papyrus scanned_document.pdf --use-heavy
-    """
-    try:
-        config = load_config()
-        output_format = format or config["format"]
-        force_heavy = bool(use_heavy if use_heavy is not None else config.get("use_heavy", False))
-        force_fast = bool(use_fast if use_fast is not None else config.get("use_fast", False))
-        with _input_file_from_cli(file_path) as real_path:
-            resolved_image_dir = image_dir
-            if extract_images and resolved_image_dir is None:
-                resolved_image_dir = str(default_image_dir(real_path, output))
-            image_reference_dir = str(Path(output).parent) if output else str(Path.cwd())
-            result = parse_document(
-                real_path,
-                output_format=output_format,
-                force_heavy=force_heavy,
-                force_fast=force_fast,
-                use_cache=not no_cache,
-                extract_images_flag=extract_images,
-                image_dir=resolved_image_dir,
-                image_reference_dir=image_reference_dir,
-                verbose=verbose,
-            )
-
-        _write_or_echo(_output_text(result, output_format), output, stdout, verbose)
-
-    except FileNotFoundError as e:
-        click.secho(f"Error: {e}", fg="red", err=True)
-        sys.exit(1)
-
-    except ImportError as e:
-        message = friendly_error_message(MissingDependencyError(str(e)), file_path)
-        click.secho(f"Error: {message}", fg="yellow", err=True)
-        click.echo(
-            "\nTo fix, install missing dependencies:\n"
-            "  pip install papyrus\n"
-            "  pip install 'papyrus[heavy]'  # for marker support",
-            err=True,
+    if not multiple:
+        text = _output_text(results[0], output_format)
+    elif output_format == "json":
+        text = json.dumps(results, ensure_ascii=False, indent=2)
+    else:
+        text = "\n\n---\n\n".join(
+            f"# {r['source']}\n\n{r['content']}" for r in results if "content" in r
         )
-        sys.exit(1)
+    if text or not failed:
+        try:
+            _write_or_echo(text, target, stdout, verbose)
+        except OSError as exc:
+            raise click.ClickException(str(exc)) from exc
+    if failed:
+        raise click.exceptions.Exit(1)
 
-    except Exception as e:
-        click.secho(f"Error: {friendly_error_message(e, file_path)}", fg="red", err=True)
-        if verbose:
-            import traceback
-            traceback.print_exc(file=sys.stderr)
-        sys.exit(1)
+
+def _parser_flags(heavy, fast, config):
+    if heavy and fast:
+        raise click.UsageError("Cannot use both --use-heavy and --use-fast")
+    if heavy or fast:
+        return bool(heavy), bool(fast)
+    return config["use_heavy"], config["use_fast"]
 
 
-@click.group()
+class PapyrusGroup(click.Group):
+    def parse_args(self, ctx, args):
+        # Parse options work on either side of the path. Keep top-level
+        # flags and explicit subcommands in Click's normal dispatch path.
+        if args and args[0] not in self.commands and args[0] not in {"--help", "-h", "--version"}:
+            args = ["parse", *args]
+        return super().parse_args(ctx, args)
+
+
+@click.group(cls=PapyrusGroup, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(version=__version__, prog_name="papyrus")
 def cli():
-    """Papyrus - Universal document parser for AI agents."""
+    """Parse documents with papyrus [OPTIONS] FILE... or use a command.
+
+    Try papyrus parse --help for conversion, PDF preview and page options.
+    """
     pass
+
+
+@cli.command("doctor")
+@click.option("--json", "as_json", is_flag=True, help="Print machine-readable diagnostics.")
+def doctor_cmd(as_json):
+    """Check installed backends and cache access without loading OCR weights."""
+    from .doctor import diagnose
+
+    report = diagnose()
+    if as_json:
+        click.echo(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"Papyrus {__version__} ({sys.executable})")
+        for check in report["checks"]:
+            click.echo(f"[{check['status']}] {check['name']}: {check['detail']}")
+    if not report["ok"]:
+        raise click.exceptions.Exit(1)
+
+
+@cli.command("render")
+@click.argument("file_path", type=click.Path(exists=True, dir_okay=False))
+@click.option("--pages", required=True, help="PDF pages such as 3 or 1,3-5.")
+@click.option(
+    "--output", "-o", required=True, type=click.Path(), help="PNG file or output directory."
+)
+@click.option("--dpi", type=click.IntRange(36, 600), default=150, show_default=True)
+def render_cmd(file_path, pages, output, dpi):
+    """Render PDF pages, including vector diagrams and equations, to PNG."""
+    from .pdf_pages import render_pages
+
+    try:
+        for item in render_pages(file_path, pages, output, dpi):
+            click.echo(item["path"])
+    except Exception as exc:
+        raise click.ClickException(friendly_error_message(exc, file_path)) from exc
 
 
 @cli.group("cache")
@@ -508,6 +613,7 @@ def run_mcp():
     """Run Papyrus as an MCP (Model Context Protocol) server."""
     try:
         from .mcp_server import run_mcp_server
+
         run_mcp_server()
     except ImportError:
         click.secho(
@@ -532,7 +638,10 @@ def run_mcp():
     is_flag=True,
     help="Use MCP (Model Context Protocol) server instead of SKILL.md",
 )
-def setup_tools(tool: Optional[str], mcp: bool):
+@click.option(
+    "--skill-only", is_flag=True, help="Install one skill without editing policies or MCP."
+)
+def setup_tools(tool: Optional[str], mcp: bool, skill_only: bool):
     """Set up Papyrus configuration for AI tools.
 
     \b
@@ -540,11 +649,23 @@ def setup_tools(tool: Optional[str], mcp: bool):
         papyrus setup                  # Interactive menu
         papyrus setup all              # Set up all tools
         papyrus setup claude-code      # Set up only Claude Code
+        papyrus setup codex --skill-only
         papyrus setup all --mcp        # Use MCP for all tools
     """
     from .config_manager import ConfigManager
 
     manager = ConfigManager()
+
+    if skill_only:
+        if mcp or tool not in ("codex", "claude-code", "kimi"):
+            raise click.UsageError("--skill-only requires codex, claude-code or kimi without --mcp.")
+        try:
+            if not manager.setup_skill(tool):
+                raise click.ClickException("Skill installation stopped. Check the existing files.")
+        except (OSError, ValueError) as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(f"Papyrus skill ready. Restart {tool} to load it.")
+        return
 
     if not tool:
         # Interactive menu
@@ -565,7 +686,7 @@ def setup_tools(tool: Optional[str], mcp: bool):
     if outdated:
         click.echo("")
         secho(
-            "⚠️  Some config files are outdated and will be updated:",
+            "⚠️  Detected outdated templates (only selected tools will be updated):",
             fg="yellow",
             bold=True,
         )
@@ -614,17 +735,14 @@ def setup_tools(tool: Optional[str], mcp: bool):
         )
 
     click.echo("")
+    if success_count != total_count:
+        raise click.exceptions.Exit(1)
     click.echo("Next steps:")
     click.echo("")
 
     if mcp:
-        click.echo("1. Start Papyrus MCP server:")
-        click.echo("   python -m papyrus.mcp_server")
-        click.echo("")
-        click.echo("2. Restart your AI tool (Claude Code, Codex, etc.)")
-        click.echo("")
-        click.echo("3. Ask your tool to read a document - it should automatically")
-        click.echo("   use the parse_document tool from Papyrus MCP server")
+        click.echo("Restart the selected client. It launches the configured stdio server.")
+        click.echo("Test by asking the client to parse a PDF using parse_document.")
         click.echo("")
         secho("📚 See MCP_SETUP.md for detailed MCP configuration", fg="cyan")
     else:
@@ -639,6 +757,11 @@ def setup_tools(tool: Optional[str], mcp: bool):
     click.echo("")
 
 
+# Keep all PyMuPDF calls (including validation and metadata) in one thread
+# at a time. Process workers each have their own lock and interpreter.
+_pdf_lock = Lock()
+
+
 def _parse_one_file(
     input_path: Path,
     output_path: Path,
@@ -646,31 +769,26 @@ def _parse_one_file(
     output_format: str,
     force_heavy: bool,
     force_fast: bool,
-    use_cache: bool,
+    use_cache: Optional[bool],
     extract_images_flag: bool,
 ) -> tuple[str, bool]:
     """Parse a single file and save output/log. Returns (file_name, success)."""
     try:
-        result = parse_document(
-            str(input_path),
-            output_format=output_format,
-            force_heavy=force_heavy,
-            force_fast=force_fast,
-            use_cache=use_cache,
-            extract_images_flag=extract_images_flag,
-            image_dir=str(output_path.parent / f"{output_path.name}_images"),
-            image_reference_dir=str(output_path.parent),
-            verbose=False,
-        )
+        with _pdf_lock if input_path.suffix.lower() == ".pdf" else nullcontext():
+            result = parse_document(
+                str(input_path),
+                output_format=output_format,
+                force_heavy=force_heavy,
+                force_fast=force_fast,
+                use_cache=use_cache,
+                extract_images_flag=extract_images_flag,
+                image_dir=str(output_path.parent / f"{output_path.stem}_images"),
+                image_reference_dir=str(output_path.parent),
+                verbose=False,
+            )
 
-        if output_format == "json":
-            output_text = json.dumps(result, ensure_ascii=False, indent=2)
-            output_path = output_path.with_suffix(".json")
-        else:
-            output_text = result["content"]
-            output_path = output_path.with_suffix(".md")
-
-        output_path.write_text(output_text, encoding="utf-8")
+        with output_path.open("x", encoding="utf-8") as stream:
+            stream.write(_output_text(result, output_format))
         return (input_path.name, True)
     except Exception as e:
         error_text = (
@@ -678,7 +796,11 @@ def _parse_one_file(
             f"{type(e).__name__}: {friendly_error_message(e, str(input_path))}\n\n"
         )
         error_text += traceback.format_exc()
-        log_path.write_text(error_text, encoding="utf-8")
+        try:
+            with log_path.open("x", encoding="utf-8") as log:
+                log.write(error_text)
+        except OSError as log_error:
+            echo(f"{input_path}: {e}. Cannot write {log_path}: {log_error}", err=True)
         return (input_path.name, False)
 
 
@@ -732,10 +854,13 @@ def _parse_one_file(
     is_flag=True,
     help="Recursively process subdirectories",
 )
+@click.option("--cache/--no-cache", default=None, help="Override cache policy for batch items.")
 @click.option(
-    "--no-cache",
-    is_flag=True,
-    help="Disable parse cache for batch items",
+    "--on-conflict",
+    type=click.Choice(["rename", "skip", "error"]),
+    default="rename",
+    show_default=True,
+    help="Handle duplicate names and existing files without overwriting.",
 )
 @click.option(
     "--extract-images",
@@ -751,7 +876,8 @@ def batch_cmd(
     use_heavy: bool,
     use_fast: bool,
     recursive: bool,
-    no_cache: bool,
+    cache: Optional[bool],
+    on_conflict: str,
     extract_images: bool,
 ):
     """Batch parse all documents in a directory.
@@ -769,40 +895,36 @@ def batch_cmd(
     config = load_config()
     output_format = format or config["format"]
     executor_name = executor or config["batch_executor"]
-    force_heavy = bool(use_heavy if use_heavy is not None else config.get("use_heavy", False))
-    force_fast = bool(use_fast if use_fast is not None else config.get("use_fast", False))
-    supported_exts = {
-        ".pdf", ".pptx", ".docx", ".doc", ".xlsx", ".html", ".htm",
-        ".md", ".markdown", ".txt", ".text",
-    }
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+    from .batch import discover, plan_outputs
 
-    # Collect files
-    if recursive:
-        files = sorted(
-            p for p in input_dir.rglob("*")
-            if p.is_file() and p.suffix.lower() in supported_exts
+    force_heavy, force_fast = _parser_flags(use_heavy, use_fast, config)
+    input_dir = input_dir.resolve()
+    output_dir = (output_dir or Path.cwd() / "papyrus-output").resolve()
+    try:
+        files = discover(input_dir, output_dir, recursive)
+        if not files:
+            raise click.ClickException("No supported documents found.")
+        jobs, skipped = plan_outputs(
+            files, input_dir, output_dir, output_format, on_conflict, extract_images
         )
-    else:
-        files = sorted(
-            p for p in input_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in supported_exts
-        )
-
-    if not files:
-        secho("No supported documents found.", fg="yellow", err=True)
-        sys.exit(1)
-
-    # Default output directory
-    if output_dir is None:
-        output_dir = Path.cwd() / "papyrus-output"
-    output_dir.mkdir(parents=True, exist_ok=True)
+        for path in skipped:
+            echo(f"Skipped conflict: {path}", err=True)
+        if skipped:
+            echo(f"Skipped {len(skipped)} files", err=True)
+        if not jobs:
+            return
+        for _, out, _ in jobs:
+            out.parent.mkdir(parents=True, exist_ok=True)
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
     # Determine workers
     if workers is None:
         workers = config.get("workers") or min(4, os.cpu_count() or 4)
     workers = max(1, workers)
 
-    total = len(files)
+    total = len(jobs)
     success_count = 0
     fail_count = 0
 
@@ -817,17 +939,7 @@ def batch_cmd(
     executor_cls = ProcessPoolExecutor if executor_name == "processes" else ThreadPoolExecutor
     with executor_cls(max_workers=workers) as pool:
         future_to_file = {}
-        for file_path in files:
-            # Preserve relative directory structure under output_dir
-            try:
-                rel_path = file_path.relative_to(input_dir)
-            except ValueError:
-                rel_path = file_path.name
-
-            out_file = output_dir / rel_path.with_suffix("")
-            out_file.parent.mkdir(parents=True, exist_ok=True)
-            log_file = out_file.with_suffix(".log")
-
+        for file_path, out_file, log_file in jobs:
             future = pool.submit(
                 _parse_one_file,
                 file_path,
@@ -836,18 +948,25 @@ def batch_cmd(
                 output_format,
                 force_heavy,
                 force_fast,
-                not no_cache,
+                cache,
                 extract_images,
             )
             future_to_file[future] = (file_path, out_file, log_file)
 
         for future in as_completed(future_to_file):
             file_path, out_file, log_file = future_to_file[future]
-            name, success = future.result()
+            try:
+                name, success = future.result()
+            except Exception as exc:
+                name, success = file_path.name, False
+                echo(f"Worker failed for {file_path}: {exc}", err=True)
 
             if success:
                 success_count += 1
-                echo(f"✅ [{success_count + fail_count}/{total}] {name}", err=True)
+                echo(
+                    f"✅ [{success_count + fail_count}/{total}] {name} -> {out_file.relative_to(output_dir)}",
+                    err=True,
+                )
             else:
                 fail_count += 1
                 secho(
@@ -876,20 +995,6 @@ cli.add_command(batch_cmd, name="batch")
 
 
 def run_cli():
-    """Entry point with default command support.
-
-    If the first positional argument is not a known sub-command,
-    automatically prepend 'parse' so `papyrus <file>` works.
-    """
-    import sys
-
-    if len(sys.argv) > 1:
-        first = sys.argv[1]
-        # Known sub-commands + common flags that should not trigger default
-        known = {"parse", "batch", "setup", "mcp", "cache", "config", "repair-shebang", "--help", "-h", "--version"}
-        if (first == "-" or not first.startswith("-")) and first not in known:
-            sys.argv.insert(1, "parse")
-
     cli()
 
 

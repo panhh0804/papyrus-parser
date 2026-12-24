@@ -5,17 +5,11 @@ from __future__ import annotations
 import os
 import re
 import zipfile
+from itertools import count
 from pathlib import Path
 from typing import Any, Iterable
 
 from .detector import detect_file_type
-
-try:
-    import fitz
-    HAS_FITZ = True
-except ImportError:
-    HAS_FITZ = False
-
 
 IMAGE_EXTENSIONS = {
     ".bmp",
@@ -46,6 +40,7 @@ def extract_images(
     file_path: str,
     output_dir: str | Path,
     reference_dir: str | Path | None = None,
+    pages: list[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract images from supported document types.
 
@@ -60,7 +55,7 @@ def extract_images(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if file_type == "pdf":
-        images = _extract_pdf_images(file_path, out_dir)
+        images = _extract_pdf_images(file_path, out_dir, pages)
     elif file_type == "pptx":
         images = _extract_zip_media(file_path, out_dir, "ppt/media")
     elif file_type == "docx":
@@ -87,15 +82,20 @@ def append_image_section(content: str, images: list[dict[str, Any]]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _extract_pdf_images(file_path: str, output_dir: Path) -> list[dict[str, Any]]:
-    if not HAS_FITZ:
+def _extract_pdf_images(
+    file_path: str, output_dir: Path, pages: list[int] | None
+) -> list[dict[str, Any]]:
+    try:
+        import fitz
+    except ImportError:
         raise ImportError("PyMuPDF is required for PDF image extraction")
 
     doc = None
     images: list[dict[str, Any]] = []
     try:
         doc = fitz.open(file_path)
-        for page_index in range(len(doc)):
+        indices = range(len(doc)) if pages is None else (n - 1 for n in pages)
+        for page_index in indices:
             page = doc[page_index]
             for image_index, image_info in enumerate(page.get_images(full=True), start=1):
                 xref = image_info[0]
@@ -105,8 +105,7 @@ def _extract_pdf_images(file_path: str, output_dir: Path) -> list[dict[str, Any]
                     continue
                 ext = extracted.get("ext") or "png"
                 filename = f"page-{page_index + 1:04d}-image-{image_index:03d}.{ext}"
-                path = _unique_path(output_dir / filename)
-                path.write_bytes(image_bytes)
+                path = _write_image(output_dir / filename, image_bytes)
                 images.append(
                     {
                         "index": len(images) + 1,
@@ -132,8 +131,7 @@ def _extract_zip_media(file_path: str, output_dir: Path, media_prefix: str) -> l
         for member in _iter_media_members(archive, media_prefix):
             source_name = Path(member).name
             output_name = f"image-{len(images) + 1:04d}-{_safe_filename(source_name)}"
-            path = _unique_path(output_dir / output_name)
-            path.write_bytes(archive.read(member))
+            path = _write_image(output_dir / output_name, archive.read(member))
             images.append(
                 {
                     "index": len(images) + 1,
@@ -185,18 +183,33 @@ def _safe_filename(value: str) -> str:
     return stem + suffix
 
 
-def _unique_path(path: Path) -> Path:
-    if not path.exists():
-        return path
-    stem = path.stem
-    suffix = path.suffix
-    parent = path.parent
-    counter = 2
-    while True:
-        candidate = parent / f"{stem}-{counter}{suffix}"
-        if not candidate.exists():
-            return candidate
-        counter += 1
+def _write_image(path: Path, data: bytes) -> Path:
+    """Reuse identical exports, including numbered ones. Never overwrite another file."""
+    for index in count(1):
+        candidate = path if index == 1 else path.with_name(f"{path.stem}-{index}{path.suffix}")
+        if candidate.is_symlink() or candidate.is_dir():
+            continue
+        try:
+            stream = candidate.open("xb")
+        except FileExistsError:
+            if candidate.is_file() and candidate.stat().st_size == len(data):
+                with candidate.open("rb") as existing:
+                    # Bound additional memory for large embedded images.
+                    chunk = 1024 * 1024
+                    view = memoryview(data)
+                    if all(
+                        existing.read(chunk) == view[i : i + chunk]
+                        for i in range(0, len(data), chunk)
+                    ):
+                        return candidate
+            continue
+        try:
+            with stream:
+                stream.write(data)
+        except OSError:
+            candidate.unlink(missing_ok=True)
+            raise
+        return candidate
 
 
 def _posix_relpath(path: Path, reference_dir: Path) -> str:

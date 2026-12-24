@@ -12,26 +12,15 @@ MCP is a standardized protocol that allows AI models to interact with external t
 
 ## Running Papyrus as MCP Server
 
-### Option 1: Interactive Mode (for testing)
+Run `papyrus setup claude-code --mcp`, `papyrus setup codex --mcp` or `papyrus setup kimi --mcp`, then restart the selected client. It launches the configured Python interpreter and communicates with Papyrus over stdio.
 
-```bash
-python -m papyrus.mcp_server
-```
-
-This starts the MCP server in stdio mode (reads from stdin, writes to stdout).
-
-### Option 2: Background Service (for production)
-
-```bash
-# Keep MCP server running in background
-nohup python -m papyrus.mcp_server > ~/.papyrus_mcp.log 2>&1 &
-```
+Setup retains existing Papyrus entries and other services. Repair malformed settings before retrying. For manual configuration, replace `/path/to/python` with the `python` value from `papyrus doctor --json`.
 
 ## Configuring Tools to Use Papyrus MCP
 
 ### Claude Code
 
-Edit or create `~/.claude/claude.json`:
+Merge the Papyrus entry into `mcpServers` in the [Claude Code user configuration](https://code.claude.com/docs/en/mcp#user-scope) at `~/.claude.json`.
 
 ```json
 {
@@ -46,15 +35,15 @@ Edit or create `~/.claude/claude.json`:
 
 Then add the MCP server info to `~/.claude/CLAUDE.md`:
 
-```markdown
+````markdown
 # Using Papyrus MCP Server
 
-When you need to read or analyze documents, use the `parse_document` tool from the Papyrus MCP server.
+Prefer `parse_document` for complex documents. Read plain text and Markdown directly.
 
 ## Supported Formats
 - PDF (text-based and scanned with OCR)
 - PPTX (PowerPoint presentations)
-- DOCX (Word documents)
+- DOC / DOCX (Word documents)
 - XLSX (Excel spreadsheets)
 - HTML (web pages)
 - Markdown
@@ -65,6 +54,12 @@ When you need to read or analyze documents, use the `parse_document` tool from t
 - `format`: Output format - "markdown" (default) or "json"
 - `use_heavy`: Boolean - force OCR for scanned documents
 - `use_fast`: Boolean - skip OCR for faster parsing
+
+- `pages` selects PDF pages, for example `"1,3-5"`. Use `by_page=true` for numbered JSON or `page_markers=true` for Markdown.
+- `info=true` returns metadata and native PDF character counts. `toc=true` reads embedded bookmarks.
+- `extract_images=true` saves embedded assets. Set `image_dir` for their location and `use_cache=false` to bypass caching.
+
+Use the separate `render_pdf` tool with `file_path="report.pdf"`, `pages="3"`, `output="page3.png"` and optional `dpi=150`. Use an output directory for multiple pages.
 
 ## Examples
 Parse a PDF to markdown:
@@ -81,30 +76,21 @@ Parse a scanned document with OCR:
 ```
 Use the parse_document tool with file_path="scanned_doc.pdf", use_heavy=true
 ```
-```
+````
 
 ### Codex
 
-Edit or create `~/.codex/config.toml`:
+Add this table once in the [Codex configuration file](https://developers.openai.com/codex/mcp/) at `~/.codex/config.toml`.
 
 ```toml
-[mcp_servers]
-papyrus = {command = "/path/to/python", args = ["-m", "papyrus.mcp_server"]}
-```
-
-Or use Codex's UI to add MCP server:
-```bash
-codex config add-mcp-server papyrus python -m papyrus.mcp_server
+[mcp_servers.papyrus]
+command = "/path/to/python"
+args = ["-m", "papyrus.mcp_server"]
 ```
 
 ### Kimi Code
 
-Similar to Codex. Edit `~/.kimi-code/config.toml`:
-
-```toml
-[mcp_servers]
-papyrus = {command = "/path/to/python", args = ["-m", "papyrus.mcp_server"]}
-```
+Use the same JSON entry as Claude Code in [Kimi Code CLI’s MCP file](https://moonshotai.github.io/kimi-cli/en/customization/mcp.html), `~/.kimi/mcp.json`. If `~/.kimi-code/config.toml` already exists, Papyrus also maintains the legacy table using the Codex syntax.
 
 ## Testing MCP Setup
 
@@ -123,12 +109,9 @@ EOF
 - **Codex**: Same - ask it to parse a document
 - **Kimi**: Same - request document parsing
 
-### 3. Check Logs
+### 3. Read error details
 
-If using background service:
-```bash
-tail -f ~/.papyrus_mcp.log
-```
+For failed parsing or rendering calls, check the JSON-RPC `error.message` for the cause and available recovery hints.
 
 ## Advanced: Custom MCP Configuration
 
@@ -190,10 +173,7 @@ which python3
 
 ### MCP Server Not Starting
 
-Check the logs:
-```bash
-tail -n 50 ~/.papyrus_mcp.log
-```
+Check the MCP logs in your client and run `papyrus doctor` to verify the interpreter and dependencies.
 
 ### Tool Not Finding Papyrus
 
