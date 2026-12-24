@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "papyrus-parser"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local PDF, Office and HTML reader for the command line and AI agents with page-level citations, Markdown and JSON output"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,7 +12,7 @@ authors = [
     {name = "Pan Haohao"}
 ]
 license = "MIT"
-keywords = ["pdf", "parser", "markdown", "document", "cli", "agent-skills", "mcp"]
+keywords = ["pdf", "pdf-search", "page-citations", "pdf-to-markdown", "parser", "markdown", "document", "cli", "agent-skills", "mcp"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -57,6 +57,8 @@ Issues = "https://github.com/panhh0804/papyrus-parser/issues"
 
 [project.scripts]
 papyrus = "papyrus.cli:run_cli"
+# uvx runs the executable named after the distribution by default.
+papyrus-parser = "papyrus.cli:run_cli"
 
 [tool.setuptools]
 packages = ["papyrus", "papyrus.parsers", "papyrus._skill"]

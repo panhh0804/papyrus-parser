@@ -1,9 +1,13 @@
 # Papyrus
 
+[![PyPI](https://img.shields.io/pypi/v/papyrus-parser)](https://pypi.org/project/papyrus-parser/) [![Python](https://img.shields.io/pypi/pyversions/papyrus-parser)](https://pypi.org/project/papyrus-parser/#requires-python) [![CI](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE) [![Agent Skill](https://img.shields.io/badge/skills.sh-papyrus-2563eb)](https://skills.sh/panhh0804/papyrus-parser/papyrus)
+
 **按需阅读，保留原文依据，统一处理多种文档。**<br><br>
 [English](README.md) &nbsp; **简体中文** &nbsp; | &nbsp; [为什么用 Papyrus](#什么时候值得用-papyrus) &nbsp; [Token 实测](#token-实测) &nbsp; [安装](#安装) &nbsp; [接入智能体](#接入智能体) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [快速上手](#快速上手) &nbsp; [批量处理](#批量处理)
 
 Papyrus 是面向命令行和 AI 智能体的本地文档读取工具。它把 PDF、Office 文档和 HTML 转成 Markdown 或 JSON。智能体可以先定位章节，只读相关页面，再给出附有原文和页码的回答。
+
+**[四份 PDF 实测，输出 token 减少 92.62%](#token-实测)**。按章节查找原文时，书签、搜索结果和目标页合计 **5,071 个 token**，读取全文需要 68,719 个。
 
 ![用户输入问题后，智能体用 Papyrus 定位论文第 7 页，核对 Excel 和 PowerPoint 中的训练记录，再给出带出处的回答。](assets/papyrus-demo.zh-CN.gif)
 
@@ -110,10 +114,10 @@ for pdf, page, title, *phrases in cases:
 
 ## 安装
 
-[Papyrus 0.2.0](CHANGELOG.md) 需要 Python 3.10 或更高版本。在智能体可以访问的虚拟环境中，从 [PyPI](https://pypi.org/project/papyrus-parser/) 安装 CLI，再启用随包提供的 Codex Skill。
+[Papyrus 0.2.1](CHANGELOG.md) 需要 Python 3.10 或更高版本。在智能体可以访问的虚拟环境中，从 [PyPI](https://pypi.org/project/papyrus-parser/) 安装 CLI，再启用随包提供的 Codex Skill。
 
 ```bash
-python -m pip install papyrus-parser==0.2.0
+python -m pip install papyrus-parser==0.2.1
 papyrus --version
 papyrus doctor
 papyrus setup codex --skill-only
@@ -135,6 +139,15 @@ Windows 用 `py install.py codex`。
 
 安装器会打印 CLI 的完整路径，并保留已有的同名命令。若终端找不到 `papyrus`，可直接运行 `~/.papyrus/venv/bin/papyrus doctor`。在 PowerShell 中使用 `& "$HOME\.papyrus\venv\Scripts\papyrus.exe" doctor`。
 
+### Homebrew
+
+macOS 用户可以通过 [Papyrus 的 Homebrew 仓库](https://github.com/panhh0804/homebrew-tap) 安装命令行工具。
+
+```bash
+brew install panhh0804/tap/papyrus-parser
+papyrus doctor
+```
+
 ### 仅安装 CLI
 
 Python 分发包名为 **`papyrus-parser`**，命令和模块名为 `papyrus`。[PyPI 上的 `papyrus`](https://pypi.org/project/papyrus/) 属于另一个项目。在 macOS 或 Linux 上，可以从源码安装到自己的虚拟环境。
@@ -147,9 +160,9 @@ papyrus --version
 papyrus doctor
 ```
 
-Windows 用户可以在 PowerShell 中用 `py -3.12 -m venv .venv` 创建环境，再用 `.\.venv\Scripts\Activate.ps1` 激活。运行 `papyrus --version` 应显示 `papyrus, version 0.2.0`。从运行智能体的终端也应能找到这条命令。
+Windows 用户可以在 PowerShell 中用 `py -3.12 -m venv .venv` 创建环境，再用 `.\.venv\Scripts\Activate.ps1` 激活。运行 `papyrus --version` 应显示 `papyrus, version 0.2.1`。从运行智能体的终端也应能找到这条命令。
 
-运行 `papyrus doctor --json` 可以查看当前 Python 解释器、解析依赖和缓存权限。缺少可选的 OCR 后端时，自检会显示警告。需要处理扫描件时，可以在同一环境执行 `python -m pip install "papyrus-parser[heavy]==0.2.0"` 安装 [Marker](https://github.com/datalab-to/marker)。首次使用 OCR 时可能需要下载模型权重。
+运行 `papyrus doctor --json` 可以查看当前 Python 解释器、解析依赖和缓存权限。缺少可选的 OCR 后端时，自检会显示警告。需要处理扫描件时，可以在同一环境执行 `python -m pip install "papyrus-parser[heavy]==0.2.1"` 安装 [Marker](https://github.com/datalab-to/marker)。首次使用 OCR 时可能需要下载模型权重。
 
 ## 接入智能体
 
@@ -165,7 +178,7 @@ Windows 用户可以在 PowerShell 中用 `py -3.12 -m venv .venv` 创建环境�
 
 **安装到用户目录。** 运行 `papyrus setup codex --skill-only`，或把 `codex` 换成 `claude-code` 或 `kimi`。这条命令只更新 Skill，保留已有的自定义内容。如需单独配置 `~/AGENTS.md` 中的 Papyrus 规则，运行 `papyrus setup agents-md`。
 
-**通过 [skills.sh](https://skills.sh/) 安装到项目。** 此方式只安装 Skill。先确认智能体可以运行 `papyrus doctor`，再使用 Node.js 22.20 或更高版本，在目标项目中执行以下命令。
+**通过 [skills.sh](https://skills.sh/panhh0804/papyrus-parser/papyrus) 安装到项目。** 此方式只安装 Skill。先确认智能体可以运行 `papyrus doctor`，再使用 Node.js 22.20 或更高版本，在目标项目中执行以下命令。
 
 ```bash
 npx skills add panhh0804/papyrus-parser --list
@@ -175,6 +188,8 @@ npx skills add panhh0804/papyrus-parser --skill papyrus -a codex
 第一条命令列出公开仓库中的 Skill。要测试本地版本，可以将 `panhh0804/papyrus-parser` 换成源码路径，例如 `../papyrus-parser`。
 
 ### MCP
+
+支持 stdio 的客户端可用 `papyrus mcp` 启动服务。已安装 [uv](https://docs.astral.sh/uv/) 时，也可用 `uvx papyrus-parser@0.2.1 mcp`。详见 [MCP Registry 配置](server.json)。
 
 根据使用的客户端选择一条命令。命令会更新用户级配置。客户端重启后会启动本地服务，并通过标准输入输出与它通信。
 

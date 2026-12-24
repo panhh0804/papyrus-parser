@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.panhh0804/papyrus-parser",
+  "title": "Papyrus",
+  "description": "Search PDFs, cite pages, render figures and cross-check local Word, Excel and PowerPoint files.",
+  "repository": {
+    "url": "https://github.com/panhh0804/papyrus-parser",
+    "source": "github"
+  },
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "papyrus-parser",
+      "version": "0.2.1",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ]
+    }
+  ]
+}

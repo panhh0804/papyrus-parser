@@ -1,9 +1,13 @@
 # Papyrus
 
+[![PyPI](https://img.shields.io/pypi/v/papyrus-parser)](https://pypi.org/project/papyrus-parser/) [![Python](https://img.shields.io/pypi/pyversions/papyrus-parser)](https://pypi.org/project/papyrus-parser/#requires-python) [![CI](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE) [![Agent Skill](https://img.shields.io/badge/skills.sh-papyrus-2563eb)](https://skills.sh/panhh0804/papyrus-parser/papyrus)
+
 **Read less. Keep the evidence. Work across formats.**<br><br>
 **English** &nbsp; [简体中文](https://github.com/panhh0804/papyrus-parser/blob/main/README.zh-CN.md) &nbsp; | &nbsp; [Why Papyrus?](#why-papyrus) &nbsp; [Token benchmark](#token-benchmark) &nbsp; [Install](#installation) &nbsp; [Agents](#agent-integration) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [Quick start](#quick-start) &nbsp; [Batch](#batch-processing)
 
 Papyrus is a local document reader for the command line and AI agents. It turns PDFs, Office files and HTML into Markdown or JSON. An agent can look up a section, read a few pages and cite the passage that supports its answer.
+
+**[92.62% fewer output tokens](#token-benchmark)** across four PDF section lookups. Bookmarks, search results and selected pages totaled **5,071 tokens** versus 68,719 for the full text.
 
 ![An agent uses Papyrus to find the Transformer training schedule on page 7 and checks the figures against a spreadsheet and a slide before answering.](https://raw.githubusercontent.com/panhh0804/papyrus-parser/main/assets/papyrus-demo.gif)
 
@@ -112,10 +116,10 @@ Percentages use the sum of tokens across files.
 
 ## Installation
 
-[Papyrus 0.2.0](https://github.com/panhh0804/papyrus-parser/blob/main/CHANGELOG.md) requires Python 3.10 or later. In a virtual environment your agent can access, install the CLI from [PyPI](https://pypi.org/project/papyrus-parser/) and enable the bundled Codex skill.
+[Papyrus 0.2.1](https://github.com/panhh0804/papyrus-parser/blob/main/CHANGELOG.md) requires Python 3.10 or later. In a virtual environment your agent can access, install the CLI from [PyPI](https://pypi.org/project/papyrus-parser/) and enable the bundled Codex skill.
 
 ```bash
-python -m pip install papyrus-parser==0.2.0
+python -m pip install papyrus-parser==0.2.1
 papyrus --version
 papyrus doctor
 papyrus setup codex --skill-only
@@ -137,6 +141,15 @@ The installer creates a dedicated environment in `~/.papyrus/venv`, installs the
 
 The installer prints the full CLI path and preserves existing commands. If your terminal cannot find `papyrus`, run `~/.papyrus/venv/bin/papyrus doctor` or use `& "$HOME\.papyrus\venv\Scripts\papyrus.exe" doctor` in PowerShell.
 
+### Homebrew
+
+On macOS, install the CLI from the [Papyrus tap](https://github.com/panhh0804/homebrew-tap).
+
+```bash
+brew install panhh0804/tap/papyrus-parser
+papyrus doctor
+```
+
 ### Install only the CLI
 
 The Python distribution is **`papyrus-parser`**. The command and Python module are both named `papyrus`. The [`papyrus` package on PyPI](https://pypi.org/project/papyrus/) belongs to a different project. To use your own virtual environment on macOS or Linux, run the following from the source directory.
@@ -149,9 +162,9 @@ papyrus --version
 papyrus doctor
 ```
 
-On Windows, use `py -3.12 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` in PowerShell to create and activate the environment. Check that `papyrus --version` prints `papyrus, version 0.2.0` in the shell that runs your agent.
+On Windows, use `py -3.12 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` in PowerShell to create and activate the environment. Check that `papyrus --version` prints `papyrus, version 0.2.1` in the shell that runs your agent.
 
-`papyrus doctor --json` reports the active interpreter, parser imports and cache access. A missing optional OCR backend is a warning. To enable [Marker](https://github.com/datalab-to/marker) for scanned PDFs, run `python -m pip install "papyrus-parser[heavy]==0.2.0"` in the same environment. The first OCR request may download model weights.
+`papyrus doctor --json` reports the active interpreter, parser imports and cache access. A missing optional OCR backend is a warning. To enable [Marker](https://github.com/datalab-to/marker) for scanned PDFs, run `python -m pip install "papyrus-parser[heavy]==0.2.1"` in the same environment. The first OCR request may download model weights.
 
 ## Agent integration
 
@@ -167,7 +180,7 @@ If you [installed the CLI and skill together](#install-the-cli-and-skill-togethe
 
 **Install for your user account.** Run `papyrus setup codex --skill-only`. Substitute `claude-code` or `kimi` as needed. This updates only the skill and preserves customized files. To maintain the Papyrus section of `~/AGENTS.md` separately, run `papyrus setup agents-md`.
 
-**Install for a project with [skills.sh](https://skills.sh/).** This installs only the skill. First check that the agent can run `papyrus doctor`. With Node.js 22.20 or later, run these commands in the target project.
+**Install for a project with [skills.sh](https://skills.sh/panhh0804/papyrus-parser/papyrus).** This installs only the skill. First check that the agent can run `papyrus doctor`. With Node.js 22.20 or later, run these commands in the target project.
 
 ```bash
 npx skills add panhh0804/papyrus-parser --list
@@ -177,6 +190,8 @@ npx skills add panhh0804/papyrus-parser --skill papyrus -a codex
 The first command lists the public skill. To test a local checkout, replace `panhh0804/papyrus-parser` with its path, such as `../papyrus-parser`.
 
 ### MCP
+
+For any stdio client, use `papyrus` with the argument `mcp`. With [uv](https://docs.astral.sh/uv/) installed, the equivalent command is `uvx papyrus-parser@0.2.1 mcp`. See the [MCP Registry manifest](https://github.com/panhh0804/papyrus-parser/blob/main/server.json).
 
 Run the command for your client, then restart it. These commands update user-level settings. The client starts the local server over stdio.
 
@@ -336,3 +351,5 @@ python -m unittest discover -s tests
 When [reporting a parsing issue](https://github.com/panhh0804/papyrus-parser/issues), include the command, Papyrus version, operating system and a small, shareable sample. Remove private paths and document contents from logs.
 
 Papyrus is distributed under the [MIT license](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE). Dependencies and OCR model weights have their own license terms.
+
+<!-- mcp-name: io.github.panhh0804/papyrus-parser -->

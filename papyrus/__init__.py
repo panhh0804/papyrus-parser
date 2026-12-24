@@ -1,6 +1,6 @@
 """Papyrus: Universal document parser for Claude Code, Codex, Kimi."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __author__ = "Pan Haohao"
 
 from .detector import detect_file_type, is_scanned_document
