@@ -152,15 +152,6 @@ The installer creates a dedicated environment in `~/.papyrus/venv`, installs the
 
 The installer prints the full CLI path and preserves existing commands. If your terminal cannot find `papyrus`, run `~/.papyrus/venv/bin/papyrus doctor` or use `& "$HOME\.papyrus\venv\Scripts\papyrus.exe" doctor` in PowerShell.
 
-### Homebrew
-
-On macOS, install the CLI from the [Papyrus tap](https://github.com/panhh0804/homebrew-tap).
-
-```bash
-brew install panhh0804/tap/papyrus-parser
-papyrus doctor
-```
-
 ### Install only the CLI
 
 The Python distribution is **`papyrus-parser`**. The command and Python module are both named `papyrus`. The [`papyrus` package on PyPI](https://pypi.org/project/papyrus/) belongs to a different project. To use your own virtual environment on macOS or Linux, run the following from the source directory.

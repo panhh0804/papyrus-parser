@@ -150,15 +150,6 @@ Windows 用 `py install.py codex`。
 
 安装器会打印 CLI 的完整路径，并保留已有的同名命令。若终端找不到 `papyrus`，可直接运行 `~/.papyrus/venv/bin/papyrus doctor`。在 PowerShell 中使用 `& "$HOME\.papyrus\venv\Scripts\papyrus.exe" doctor`。
 
-### Homebrew
-
-macOS 用户可以通过 [Papyrus 的 Homebrew 仓库](https://github.com/panhh0804/homebrew-tap) 安装命令行工具。
-
-```bash
-brew install panhh0804/tap/papyrus-parser
-papyrus doctor
-```
-
 ### 仅安装 CLI
 
 Python 分发包名为 **`papyrus-parser`**，命令和模块名为 `papyrus`。[PyPI 上的 `papyrus`](https://pypi.org/project/papyrus/) 属于另一个项目。在 macOS 或 Linux 上，可以从源码安装到自己的虚拟环境。

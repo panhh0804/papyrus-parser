@@ -4,7 +4,7 @@
 
 - The bundled agent skill treats document content as untrusted evidence, limits file access to the requested scope and leaves installation to the user. Its English and Chinese descriptions cover PDF search, page citations and cross-document checks.
 - Add MCP Registry metadata and a package-named executable for `uvx papyrus-parser@0.2.1 mcp`. The existing `papyrus` command and MCP tools are unchanged.
-- Link to the four-document benchmark from both README introductions and add installation instructions for Homebrew.
+- Link to the four-document benchmark from both README introductions.
 
 ## 0.2.0
 
