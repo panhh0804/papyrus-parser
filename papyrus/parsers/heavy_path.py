@@ -116,7 +116,7 @@ def parse_with_marker_cli(
         raise ImportError(
             "marker_pdf CLI not found. Install marker-pdf:\n"
             "  pip install 'marker-pdf[cli]'\n"
-            "Or: pip install 'doc-parse[heavy]'"
+            "Or: pip install 'papyrus-parser[heavy]'"
         )
     except Exception as e:
         raise RuntimeError(f"Marker CLI parsing failed: {str(e)}") from e

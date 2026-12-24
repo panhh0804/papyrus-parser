@@ -110,15 +110,26 @@ for pdf, page, title, *phrases in cases:
 
 ## 安装
 
-[v0.2.0](CHANGELOG.md) 尚未发布到 PyPI。请使用 Python 3.10 或更高版本，在解压后的源码目录或本地仓库根目录运行安装命令。
+[Papyrus 0.2.0](CHANGELOG.md) 需要 Python 3.10 或更高版本。在智能体可以访问的虚拟环境中，从 [PyPI](https://pypi.org/project/papyrus-parser/) 安装 CLI，再启用随包提供的 Codex Skill。
+
+```bash
+python -m pip install papyrus-parser==0.2.0
+papyrus --version
+papyrus doctor
+papyrus setup codex --skill-only
+```
+
+只需 CLI 时可跳过最后一步。使用 Claude Code 或 Kimi 时，将 `codex` 换成 `claude-code` 或 `kimi`。安装 Skill 后重启客户端。
 
 ### 一条命令安装 CLI 和 Skill
+
+如果希望单独创建运行环境，请在仓库根目录或解压后的源码目录运行安装器。
 
 ```bash
 python3 install.py codex
 ```
 
-Windows 用 `py install.py codex`。使用 Claude Code 或 Kimi 时，将 `codex` 换成 `claude-code` 或 `kimi`。
+Windows 用 `py install.py codex`。
 
 安装器在 `~/.papyrus/venv` 中安装 CLI，运行 `papyrus doctor`，通过后才为所选智能体安装 Skill。重启客户端即可尝试[上面的提问](#papyrus)。无需激活虚拟环境，也无需安装 Node.js。
 
@@ -138,7 +149,7 @@ papyrus doctor
 
 Windows 用户可以在 PowerShell 中用 `py -3.12 -m venv .venv` 创建环境，再用 `.\.venv\Scripts\Activate.ps1` 激活。运行 `papyrus --version` 应显示 `papyrus, version 0.2.0`。从运行智能体的终端也应能找到这条命令。
 
-运行 `papyrus doctor --json` 可以查看当前 Python 解释器、解析依赖和缓存权限。缺少可选的 OCR 后端时，自检会显示警告。需要处理扫描件时，可以在同一环境执行 `python -m pip install -e ".[heavy]"` 安装 [Marker](https://github.com/datalab-to/marker)。首次使用 OCR 时可能需要下载模型权重。
+运行 `papyrus doctor --json` 可以查看当前 Python 解释器、解析依赖和缓存权限。缺少可选的 OCR 后端时，自检会显示警告。需要处理扫描件时，可以在同一环境执行 `python -m pip install "papyrus-parser[heavy]==0.2.0"` 安装 [Marker](https://github.com/datalab-to/marker)。首次使用 OCR 时可能需要下载模型权重。
 
 ## 接入智能体
 

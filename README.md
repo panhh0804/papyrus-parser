@@ -112,15 +112,26 @@ Percentages use the sum of tokens across files.
 
 ## Installation
 
-[v0.2.0](https://github.com/panhh0804/papyrus-parser/blob/main/CHANGELOG.md) is not yet on PyPI. Use Python 3.10 or later and run the installer from the root of your checkout or unpacked source archive.
+[Papyrus 0.2.0](https://github.com/panhh0804/papyrus-parser/blob/main/CHANGELOG.md) requires Python 3.10 or later. In a virtual environment your agent can access, install the CLI from [PyPI](https://pypi.org/project/papyrus-parser/) and enable the bundled Codex skill.
+
+```bash
+python -m pip install papyrus-parser==0.2.0
+papyrus --version
+papyrus doctor
+papyrus setup codex --skill-only
+```
+
+Skip the last step if you only need the CLI. For Claude Code or Kimi, replace `codex` with `claude-code` or `kimi`. Restart your client after installing the skill.
 
 ### Install the CLI and skill together
+
+For a dedicated environment, run the installer from the root of your checkout or unpacked source archive.
 
 ```bash
 python3 install.py codex
 ```
 
-On Windows, run `py install.py codex`. For Claude Code or Kimi, replace `codex` with `claude-code` or `kimi`.
+On Windows, run `py install.py codex`.
 
 The installer creates a dedicated environment in `~/.papyrus/venv`, installs the CLI and runs `papyrus doctor`. Only after that check passes does it install the skill for the selected agent. Restart your client and try the [opening prompt](#papyrus). No manual activation or Node.js installation is required.
 
@@ -140,7 +151,7 @@ papyrus doctor
 
 On Windows, use `py -3.12 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` in PowerShell to create and activate the environment. Check that `papyrus --version` prints `papyrus, version 0.2.0` in the shell that runs your agent.
 
-`papyrus doctor --json` reports the active interpreter, parser imports and cache access. A missing optional OCR backend is a warning. To enable [Marker](https://github.com/datalab-to/marker) for scanned PDFs, run `python -m pip install -e ".[heavy]"` in the same environment. The first OCR request may download model weights.
+`papyrus doctor --json` reports the active interpreter, parser imports and cache access. A missing optional OCR backend is a warning. To enable [Marker](https://github.com/datalab-to/marker) for scanned PDFs, run `python -m pip install "papyrus-parser[heavy]==0.2.0"` in the same environment. The first OCR request may download model weights.
 
 ## Agent integration
 
