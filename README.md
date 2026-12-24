@@ -1,8 +1,15 @@
-# Papyrus
+<h1 align="center">
+  Papyrus<br>
+  <sub>A token-efficient document reader for AI agents.</sub>
+</h1>
 
-[![PyPI](https://img.shields.io/pypi/v/papyrus-parser)](https://pypi.org/project/papyrus-parser/) [![Python](https://img.shields.io/pypi/pyversions/papyrus-parser)](https://pypi.org/project/papyrus-parser/#requires-python) [![CI](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE) [![Agent Skill](https://img.shields.io/badge/skills.sh-papyrus-2563eb)](https://skills.sh/panhh0804/papyrus-parser/papyrus)
+<p align="center">
+  <a href="https://pypi.org/project/papyrus-parser/"><img src="https://img.shields.io/pypi/v/papyrus-parser" alt="PyPI"></a>
+  <a href="https://pypi.org/project/papyrus-parser/#requires-python"><img src="https://img.shields.io/pypi/pyversions/papyrus-parser" alt="Python"></a>
+  <a href="https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2563eb" alt="License: MIT"></a>
+  <a href="https://skills.sh/panhh0804/papyrus-parser/papyrus"><img src="https://img.shields.io/badge/skills.sh-papyrus-2563eb" alt="Agent Skill"></a>
+</p>
 
-**Read less. Keep the evidence. Work across formats.**<br><br>
 **English** &nbsp; [简体中文](https://github.com/panhh0804/papyrus-parser/blob/main/README.zh-CN.md) &nbsp; | &nbsp; [Why Papyrus?](#why-papyrus) &nbsp; [Token benchmark](#token-benchmark) &nbsp; [Install](#installation) &nbsp; [Agents](#agent-integration) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [Quick start](#quick-start) &nbsp; [Batch](#batch-processing)
 
 Papyrus is a local document reader for the command line and AI agents. It turns PDFs, Office files and HTML into Markdown or JSON. An agent can look up a section, read a few pages and cite the passage that supports its answer.
@@ -12,6 +19,8 @@ Papyrus is a local document reader for the command line and AI agents. It turns 
 ![An agent uses Papyrus to find the Transformer training schedule on page 7 and checks the figures against a spreadsheet and a slide before answering.](https://raw.githubusercontent.com/panhh0804/papyrus-parser/main/assets/papyrus-demo.gif)
 
 Save [*Attention Is All You Need*](https://arxiv.org/pdf/1706.03762) as `attention.pdf`. Try this prompt with [an agent that has access to Papyrus](#agent-integration).
+
+<a name="example"></a>
 
 > **How long did it take to train the Transformer?** Report the training steps and time for the base and big models separately. Cite the section and PDF page number.
 
@@ -23,6 +32,8 @@ The agent uses Papyrus to check the PDF bookmarks. They point to [section 5.2, *
 The agent can also use Papyrus to cross-check the training figures in the paper against Excel spreadsheets and PowerPoint slides.
 
 ## Why Papyrus?
+
+**Read less. Keep the evidence. Work across formats.**
 
 A search for “training time” can turn up two different answers on the same page. To tell which one applies, you need the model name, the surrounding text and a way to check the original. Papyrus keeps that context available while letting you choose how much to pass to an agent.
 
@@ -137,7 +148,7 @@ python3 install.py codex
 
 On Windows, run `py install.py codex`.
 
-The installer creates a dedicated environment in `~/.papyrus/venv`, installs the CLI and runs `papyrus doctor`. Only after that check passes does it install the skill for the selected agent. Restart your client and try the [opening prompt](#papyrus). No manual activation or Node.js installation is required.
+The installer creates a dedicated environment in `~/.papyrus/venv`, installs the CLI and runs `papyrus doctor`. Only after that check passes does it install the skill for the selected agent. Restart your client and try the [opening prompt](#example). No manual activation or Node.js installation is required.
 
 The installer prints the full CLI path and preserves existing commands. If your terminal cannot find `papyrus`, run `~/.papyrus/venv/bin/papyrus doctor` or use `& "$HOME\.papyrus\venv\Scripts\papyrus.exe" doctor` in PowerShell.
 

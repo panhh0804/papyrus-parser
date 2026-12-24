@@ -1,8 +1,15 @@
-# Papyrus
+<h1 align="center">
+  Papyrus<br>
+  <sub>为 AI 智能体设计的低 Token 消耗文档阅读工具。</sub>
+</h1>
 
-[![PyPI](https://img.shields.io/pypi/v/papyrus-parser)](https://pypi.org/project/papyrus-parser/) [![Python](https://img.shields.io/pypi/pyversions/papyrus-parser)](https://pypi.org/project/papyrus-parser/#requires-python) [![CI](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/panhh0804/papyrus-parser/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE) [![Agent Skill](https://img.shields.io/badge/skills.sh-papyrus-2563eb)](https://skills.sh/panhh0804/papyrus-parser/papyrus)
+<p align="center">
+  <a href="https://pypi.org/project/papyrus-parser/"><img src="https://img.shields.io/pypi/v/papyrus-parser" alt="PyPI"></a>
+  <a href="https://pypi.org/project/papyrus-parser/#requires-python"><img src="https://img.shields.io/pypi/pyversions/papyrus-parser" alt="Python"></a>
+  <a href="https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2563eb" alt="License: MIT"></a>
+  <a href="https://skills.sh/panhh0804/papyrus-parser/papyrus"><img src="https://img.shields.io/badge/skills.sh-papyrus-2563eb" alt="Agent Skill"></a>
+</p>
 
-**按需阅读，保留原文依据，统一处理多种文档。**<br><br>
 [English](README.md) &nbsp; **简体中文** &nbsp; | &nbsp; [为什么用 Papyrus](#什么时候值得用-papyrus) &nbsp; [Token 实测](#token-实测) &nbsp; [安装](#安装) &nbsp; [接入智能体](#接入智能体) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [快速上手](#快速上手) &nbsp; [批量处理](#批量处理)
 
 Papyrus 是面向命令行和 AI 智能体的本地文档读取工具。它把 PDF、Office 文档和 HTML 转成 Markdown 或 JSON。智能体可以先定位章节，只读相关页面，再给出附有原文和页码的回答。
@@ -12,6 +19,8 @@ Papyrus 是面向命令行和 AI 智能体的本地文档读取工具。它把 P
 ![用户输入问题后，智能体用 Papyrus 定位论文第 7 页，核对 Excel 和 PowerPoint 中的训练记录，再给出带出处的回答。](assets/papyrus-demo.zh-CN.gif)
 
 把[《Attention Is All You Need》](https://arxiv.org/pdf/1706.03762)保存为 `attention.pdf`，然后向[接入 Papyrus 的智能体](#接入智能体)提问。
+
+<a name="example"></a>
 
 > **Transformer 训练了多久？** 请分别列出基础模型和大模型的训练步数与用时，并注明章节和页码。
 
@@ -23,6 +32,8 @@ Papyrus 是面向命令行和 AI 智能体的本地文档读取工具。它把 P
 智能体还可以用 Papyrus 读取 Excel 表格和 PowerPoint 幻灯片，交叉核验论文中的训练数据。
 
 ## 什么时候值得用 Papyrus
+
+**按需阅读，保留原文依据，统一处理多种文档。**
 
 在同一页搜索“训练时间”，可能找到两个都正确的数字。要判断哪个适用于当前问题，还得看模型名称、相邻原文和页码。Papyrus 让你保留这些依据，又能控制送给智能体的内容量。
 
@@ -135,7 +146,7 @@ python3 install.py codex
 
 Windows 用 `py install.py codex`。
 
-安装器在 `~/.papyrus/venv` 中安装 CLI，运行 `papyrus doctor`，通过后才为所选智能体安装 Skill。重启客户端即可尝试[上面的提问](#papyrus)。无需激活虚拟环境，也无需安装 Node.js。
+安装器在 `~/.papyrus/venv` 中安装 CLI，运行 `papyrus doctor`，通过后才为所选智能体安装 Skill。重启客户端即可尝试[上面的提问](#example)。无需激活虚拟环境，也无需安装 Node.js。
 
 安装器会打印 CLI 的完整路径，并保留已有的同名命令。若终端找不到 `papyrus`，可直接运行 `~/.papyrus/venv/bin/papyrus doctor`。在 PowerShell 中使用 `& "$HOME\.papyrus\venv\Scripts\papyrus.exe" doctor`。
 
