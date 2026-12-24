@@ -61,6 +61,14 @@ MCP 是一个标准化的协议，允许 AI 模型与外部工具交互。优势
 
 整页渲染可调用独立工具 `render_pdf`，传入 `file_path="report.pdf"`、`pages="3"`、`output="page3.png"`，按需指定 `dpi=150`。多页需指定输出目录。
 
+### 搜索并读取 PDF
+
+用 `{"file_path":"report.pdf","query":"营业收入","limit":3}` 调用 `search_pdf`。可选参数 `pages` 与 `parse_document` 使用相同的页码范围。搜索只读取 PDF 文字层，`matches` 中每个命中页返回一条记录，包含页码 `page` 和上下文 `snippet`。若 `truncated` 为 `true`，可缩小搜索范围或提高返回上限。没有命中时正常返回空列表。纯图片扫描页需另外运行 OCR。
+
+用 `parse_document` 读取所选页，设置 `by_page=true`。可以读取 `structuredContent.pages[].content`，也可以解析 `content[0].text` 中的等价 JSON。两种表示各自只保留一份正文。命令行仍保留合并正文，方便已有脚本使用。
+
+文档无法读取时，结果包含 `isError: true`。重试前请查看 `content[0].text` 中的错误信息。工具名称未知或请求格式错误时，服务会返回 JSON-RPC 错误。
+
 ## 示例
 解析 PDF 为 markdown：
 ```

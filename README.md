@@ -1,11 +1,11 @@
 # Papyrus
 
 **Read less. Keep the evidence. Work across formats.**<br><br>
-**English** &nbsp; [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Why Papyrus?](#why-papyrus) &nbsp; [Token benchmark](#token-benchmark) &nbsp; [Install](#installation) &nbsp; [Agents](#agent-integration) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [Quick start](#quick-start) &nbsp; [Batch](#batch-processing)
+**English** &nbsp; [简体中文](https://github.com/panhh0804/papyrus-parser/blob/main/README.zh-CN.md) &nbsp; | &nbsp; [Why Papyrus?](#why-papyrus) &nbsp; [Token benchmark](#token-benchmark) &nbsp; [Install](#installation) &nbsp; [Agents](#agent-integration) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [Quick start](#quick-start) &nbsp; [Batch](#batch-processing)
 
 Papyrus is a local document reader for the command line and AI agents. It turns PDFs, Office files and HTML into Markdown or JSON. An agent can look up a section, read a few pages and cite the passage that supports its answer.
 
-![An agent uses Papyrus to find the Transformer training schedule on page 7 and checks the figures against a spreadsheet and a slide before answering.](assets/papyrus-demo.gif)
+![An agent uses Papyrus to find the Transformer training schedule on page 7 and checks the figures against a spreadsheet and a slide before answering.](https://raw.githubusercontent.com/panhh0804/papyrus-parser/main/assets/papyrus-demo.gif)
 
 Save [*Attention Is All You Need*](https://arxiv.org/pdf/1706.03762) as `attention.pdf`. Try this prompt with [an agent that has access to Papyrus](#agent-integration).
 
@@ -23,37 +23,41 @@ The agent can also use Papyrus to cross-check the training figures in the paper 
 A search for “training time” can turn up two different answers on the same page. To tell which one applies, you need the model name, the surrounding text and a way to check the original. Papyrus keeps that context available while letting you choose how much to pass to an agent.
 
 - **Use fewer tokens for targeted questions.** Look up *Hardware and Schedule* with `--toc`, then read page 7 with `--pages 7`. This lookup returned 1,065 tokens of Markdown, down from 10,723 for all 15 pages.
+- **Find evidence even without bookmarks.** Search for a section title or phrase and see a short excerpt from each matching page. In BERT, the same phrase occurs on pages 5 and 13. The excerpts show which page contains the appendix heading.
 - **Give readers a citation they can check.** With `--by-page`, each passage carries its original PDF page number. Scripts can read `pages[].page` and `pages[].content` directly.
 - **Check the original layout when it matters.** Render a PDF page to verify a table heading, an equation or a diagram. Use `--extract-images` to reuse an embedded image on its own.
 - **Cross-check different files in one pass.** One command reads the paper, an Excel log and a PowerPoint deck. The JSON array keeps the filename with each result, so an agent can trace “84 h” back to the slide and compare it with “3.5 days” in the paper.
-- **Let an agent find the right page.** The [Agent Skill](#agent-skill) teaches the lookup steps. The [local MCP server](#mcp) exposes document parsing and page rendering to compatible clients.
+- **Let an agent find the right page.** The [Agent Skill](#agent-skill) teaches the lookup steps. The [local MCP server](#mcp) exposes PDF search, document parsing and page rendering to compatible clients.
 - **Recover text from scans selectively.** Check for native text with `--info`. With the optional Marker backend installed, request OCR for just the pages that need it.
 - **Keep a folder conversion running after an error.** [Batch processing](#batch-processing) preserves subdirectories and logs individual failures. Successful documents still get their own output files.
 - **Control what leaves your machine.** Parse locally, save results with `-o` and choose which excerpts to send to a model. Reuse cached results on repeat reads or bypass the cache with `--no-cache`. A connected agent may still send tool results to its model provider.
 
 ### Token benchmark
 
-In the example above, the bookmarks took 263 tokens and page 7 took 802. Together they reduced Markdown output by **90.1%** for this lookup. Across all four documents below, the reduction was **44.99%** with a bookmark lookup and **94.12%** when the target pages were known.
+In the demo, the bookmarks take 263 tokens and page 7 takes 802. The two commands return **1,065 tokens**, down **90.1%** from the full paper.
 
-We looked up one fact in each of four public English-language PDFs (91 pages total). We checked each result for the same predefined phrases. For the first paper, all three strategies had to return the step counts and training times for both models.
+We ran one lookup in each of four public PDFs (91 pages). The target section titles were known. When a bookmark was missing, reading the full document brought total savings down to **44.99%**. Searching for the section title instead brought the total to **5,071 tokens**, a **92.62%** reduction. The last column counts the bookmarks, complete search results when needed and the selected page.
 
-| Document | PDF page | Full Markdown | Page known | Bookmarks first |
-| --- | ---: | ---: | ---: | ---: |
-| [Attention Is All You Need](https://arxiv.org/pdf/1706.03762) | 7 of 15 | 10,723 | 802 | 1,065 |
-| [BERT](https://arxiv.org/pdf/1810.04805) | 13 of 16 | 17,383 | 995 | 17,406 |
-| [Deep Residual Learning](https://arxiv.org/pdf/1512.03385) | 4 of 12 | 18,320 | 1,670 | 18,344 |
-| [NIST AI RMF 1.0](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) | 36 of 48 | 22,293 | 574 | 990 |
-| Total output tokens | | 68,719 | 4,041 | 37,805 |
-| Reduction vs. full text | | | 94.12% | 44.99% |
+| Document | PDF page | Full text | Page known | Bookmarks only | Bookmarks + search |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Attention Is All You Need](https://arxiv.org/pdf/1706.03762) | 7 of 15 | 10,723 | 802 | 1,065 | 1,065 |
+| [BERT](https://arxiv.org/pdf/1810.04805) | 13 of 16 | 17,383 | 995 | 17,406 | 1,119 |
+| [Deep Residual Learning](https://arxiv.org/pdf/1512.03385) | 4 of 12 | 18,320 | 1,670 | 18,344 | 1,897 |
+| [NIST AI RMF 1.0](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) | 36 of 48 | 22,293 | 574 | 990 | 990 |
+| Output tokens | | 68,719 | 4,041 | 37,805 | **5,071** |
+| Reduction | | | 94.12% | 44.99% | **92.62%** |
+
+All four strategies returned the same predefined evidence for each question. For the Transformer, we checked both step counts and both training times. These figures measure CLI output for these lookups.
 
 <details>
 <summary>Reproduction steps and counting script</summary>
 
-Save the four linked PDFs as `attention.pdf`, `bert.pdf`, `resnet.pdf` and `ai-rmf.pdf`. In the Papyrus environment, install the optional counter with `python -m pip install tiktoken==0.13.0`. Save the script below as `count_tokens.py` and run `python count_tokens.py` from the PDF directory. It prints the three token columns in table order.
+Save the four linked PDFs as `attention.pdf`, `bert.pdf`, `resnet.pdf` and `ai-rmf.pdf`. In the Papyrus environment, install the optional counter with `python -m pip install tiktoken==0.13.0`. Save the script below as `count_tokens.py` and run `python count_tokens.py` from the PDF directory. It prints the four token columns in table order.
 
 The reference run used Python 3.13.3 on macOS arm64. PyMuPDF, PyMuPDF4LLM and PyMuPDF Layout were all at version 1.27.2.3. PDF revisions, parser versions and platform differences can change the output. The first tokenizer run may download the encoding table.
 
 ```python
+import json
 import re
 import subprocess
 
@@ -75,16 +79,29 @@ def read(pdf, *options):
 def count(text):
     return len(enc.encode_ordinary(text))
 
+def find_section(pdf, title):
+    cmd = ["papyrus", "search", pdf, title, "-f", "json"]
+    raw = subprocess.check_output(cmd).decode("utf-8")
+    hits = json.loads(raw)
+    # Distinguish a numbered heading from mentions in running text.
+    heading = r"\b(?:[A-Z]|\d+)(?:\.\d+)+\.?\s+" + re.escape(title) + r"\b"
+    pages = [m["page"] for m in hits["matches"] if re.search(heading, m["snippet"], re.I)]
+    page = pages[0] if len(pages) == 1 and not hits["truncated"] else None
+    return page, count(raw)
+
 for pdf, page, title, *phrases in cases:
     toc = read(pdf, "--toc")
     match = re.search(r"(?m)^ *- " + re.escape(title) + r" +\(p\. (\d+)\)$", toc, re.I)
     full = read(pdf)
     known = read(pdf, "--pages", str(page))
     lookup = read(pdf, "--pages", match[1]) if match else full
-    for answer in (full, known, lookup):
+    found, cost = (int(match[1]), 0) if match else find_section(pdf, title)
+    targeted = read(pdf, "--pages", str(found)) if found else full
+    for answer in (full, known, lookup, targeted):
         text = " ".join(answer.split()).casefold()
         assert all(phrase.casefold() in text for phrase in phrases), pdf
-    print(pdf, count(full), count(known), count(toc) + count(lookup))
+    print(pdf, count(full), count(known), count(toc) + count(lookup),
+          count(toc) + cost + count(targeted))
 ```
 
 Percentages use the sum of tokens across files.
@@ -95,7 +112,7 @@ Percentages use the sum of tokens across files.
 
 ## Installation
 
-[v0.2.0](CHANGELOG.md) is not yet on PyPI. Use Python 3.10 or later and run the installer from the root of your checkout or unpacked source archive.
+[v0.2.0](https://github.com/panhh0804/papyrus-parser/blob/main/CHANGELOG.md) is not yet on PyPI. Use Python 3.10 or later and run the installer from the root of your checkout or unpacked source archive.
 
 ### Install the CLI and skill together
 
@@ -127,11 +144,11 @@ On Windows, use `py -3.12 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` in P
 
 ## Agent integration
 
-Agents with shell access can use the [Papyrus CLI](#cli) directly. Install the [Agent Skill](#agent-skill) to guide page selection and citations, or configure [MCP](#mcp) to expose document parsing and page rendering as tools in your client.
+Agents with shell access can use the [Papyrus CLI](#cli) directly. Install the [Agent Skill](#agent-skill) to guide page selection and citations, or configure [MCP](#mcp) to expose PDF search, document parsing and page rendering as tools in your client.
 
 ### Agent Skill
 
-The [Papyrus skill](skills/papyrus/SKILL.md) describes tasks such as finding citations, extracting tables, reading scans and comparing documents in both English and Chinese. Agents that support automatic skill selection can match a request like this without you naming Papyrus.
+The [Papyrus skill](https://github.com/panhh0804/papyrus-parser/blob/main/skills/papyrus/SKILL.md) describes tasks such as finding citations, extracting tables, reading scans and comparing documents in both English and Chinese. Agents that support automatic skill selection can match a request like this without you naming Papyrus.
 
 > Extract quarterly revenue from this PDF financial report. Cite the PDF page for each figure and check it against the Excel spreadsheet.
 
@@ -139,14 +156,14 @@ If you [installed the CLI and skill together](#install-the-cli-and-skill-togethe
 
 **Install for your user account.** Run `papyrus setup codex --skill-only`. Substitute `claude-code` or `kimi` as needed. This updates only the skill and preserves customized files. To maintain the Papyrus section of `~/AGENTS.md` separately, run `papyrus setup agents-md`.
 
-**Install for a project with [skills.sh](https://skills.sh/).** This copies only the skill. Check that the agent can run `papyrus doctor` first. With Node.js 22.20 or later, run these commands from a project next to the Papyrus checkout.
+**Install for a project with [skills.sh](https://skills.sh/).** This installs only the skill. First check that the agent can run `papyrus doctor`. With Node.js 22.20 or later, run these commands in the target project.
 
 ```bash
-npx skills add ../papyrus-parser --list
-npx skills add ../papyrus-parser --skill papyrus -a codex
+npx skills add panhh0804/papyrus-parser --list
+npx skills add panhh0804/papyrus-parser --skill papyrus -a codex
 ```
 
-The first command should list `papyrus`. Replace `../papyrus-parser` with the actual checkout path. Once the skill is available in the public repository, you can also run `npx skills add panhh0804/papyrus-parser --skill papyrus` to choose an agent.
+The first command lists the public skill. To test a local checkout, replace `panhh0804/papyrus-parser` with its path, such as `../papyrus-parser`.
 
 ### MCP
 
@@ -158,7 +175,7 @@ papyrus setup claude-code --mcp
 papyrus setup kimi --mcp
 ```
 
-The server exposes `parse_document` and `render_pdf`. See the [MCP setup guide](MCP_SETUP.md) for configuration paths and a connection test.
+The server exposes `search_pdf`, `parse_document` and `render_pdf`. See the [MCP setup guide](https://github.com/panhh0804/papyrus-parser/blob/main/MCP_SETUP.md) for configuration paths and a connection test.
 
 A client can pass these two argument objects to `parse_document` in separate calls. Replace the example path with one the server process can read.
 
@@ -171,6 +188,8 @@ A client can pass these two argument objects to `parse_document` in separate cal
 ```
 
 The first call returns bookmarks in `structuredContent.toc`. The second returns the page number and text in `structuredContent.pages[0]`.
+
+If the bookmarks do not identify the page, call `search_pdf` with `{"file_path":"/path/to/bert.pdf","query":"Pre-training Procedure"}`. Use the snippets to choose a page, then read it with `parse_document`. With `by_page=true` the payload stores text only in `pages[].content`. On a tool failure, check `isError` and read the recovery hint in `content[0].text`.
 
 ### CLI
 
@@ -203,6 +222,17 @@ papyrus attention.pdf --pages 7 --by-page -o evidence.json
 In `evidence.json`, `pages[0].page` is `7` and `metadata.pages` is `15`. Search `pages[0].content` for `12 hours` and `3.5 days` to see which training time belongs to each model.
 
 Page numbers count from the first PDF page, including any cover. They can differ from the numbers printed in the document.
+
+### Find a section without bookmarks
+
+Save [BERT](https://arxiv.org/pdf/1810.04805) as `bert.pdf`. Search the text layer before converting any pages.
+
+```bash
+papyrus search bert.pdf "Pre-training Procedure"
+papyrus bert.pdf --pages 13
+```
+
+Page 5 mentions the procedure. Page 13 starts **A.2 Pre-training Procedure** and gives the training step count. Search ignores case, treats the query literally and returns one snippet per matching page, up to ten pages by default. Use `--pages 10-16` to narrow the search, `--limit 3` to cap the number of pages or `-f json` for `matches[]` and `truncated`. Image-only pages need OCR.
 
 ### Extract a passage with its page number
 
@@ -241,13 +271,13 @@ Read `source` and `content` from each record in `sources.json` to keep a claim w
 | Combine different documents into one JSON array | `papyrus report.pdf notes.docx data.xlsx -f json -o documents.json` |
 | Request OCR for a scanned page | `papyrus scan.pdf --pages 3 --use-heavy -v` |
 
-`--toc` reads embedded bookmarks. Some PDFs have a printed table of contents but no bookmarks. In that case, read the first few pages or save the full text locally and search it. `--info` counts native text characters on each requested PDF page. Neither preview runs Markdown conversion or OCR.
+`--toc` reads embedded bookmarks. Some PDFs have a printed table of contents but no bookmarks. Use `papyrus search` to locate a heading in the text layer. `--info` counts native text characters on each requested PDF page. These commands skip Markdown conversion and OCR.
 
 ## Supported formats
 
 | Input | What to expect |
 | --- | --- |
-| PDF | Markdown, page selection, bookmarks, per-page JSON, PNG rendering, embedded images and optional OCR |
+| PDF | Markdown, page selection, bookmarks, text search, per-page JSON, PNG rendering, embedded images and optional OCR |
 | DOCX, PPTX | Document or slide text and embedded images. Use the original file to check layout. |
 | DOC | Legacy conversion depends on available tools such as macOS `textutil`, LibreOffice or `antiword`. |
 | XLSX | Worksheet data as Markdown tables. Check formulas and cell formatting in the workbook. |
@@ -283,7 +313,7 @@ papyrus cache info
 - **Cache and privacy.** Parsed text and metadata may be stored in `~/.cache/papyrus`. Use `--no-cache` for sensitive documents. Set `PAPYRUS_CACHE_DIR` only to a dedicated directory because `papyrus cache clear` removes that entire directory. Cache hits save parsing time, but repeated text still takes up model context.
 - **Read-only environment.** A failed cache write does not discard the result. Use `-v` for diagnostics and `papyrus doctor` to inspect the environment.
 - **Empty or garbled PDF.** Inspect `--info` and render a suspect page. Papyrus can select Marker automatically for scans. To retry after installing Marker, use `--use-heavy --no-cache -v` and check the diagnostics for a fallback to the fast parser. Use `--use-fast` to bypass Marker.
-- **Defaults.** Use `papyrus config show` to inspect `~/.papyrus/config.toml`. Run `papyrus parse --help`, `papyrus render --help` or `papyrus batch --help` for all flags.
+- **Defaults.** Use `papyrus config show` to inspect `~/.papyrus/config.toml`. Run `papyrus parse --help`, `papyrus search --help`, `papyrus render --help` or `papyrus batch --help` for all flags.
 
 ## Development
 
@@ -294,4 +324,4 @@ python -m unittest discover -s tests
 
 When [reporting a parsing issue](https://github.com/panhh0804/papyrus-parser/issues), include the command, Papyrus version, operating system and a small, shareable sample. Remove private paths and document contents from logs.
 
-Papyrus is distributed under the [MIT license](LICENSE). Dependencies and OCR model weights have their own license terms.
+Papyrus is distributed under the [MIT license](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE). Dependencies and OCR model weights have their own license terms.

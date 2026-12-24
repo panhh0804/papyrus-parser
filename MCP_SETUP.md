@@ -61,6 +61,14 @@ Prefer `parse_document` for complex documents. Read plain text and Markdown dire
 
 Use the separate `render_pdf` tool with `file_path="report.pdf"`, `pages="3"`, `output="page3.png"` and optional `dpi=150`. Use an output directory for multiple pages.
 
+### Search and read a PDF
+
+Use `search_pdf` with `{"file_path":"report.pdf","query":"operating income","limit":3}`. The optional `pages` accepts the same ranges as `parse_document`. Search reads the text layer and returns `matches` with one `page` and `snippet` per matching page. If `truncated` is true, refine the query or request more pages. An empty list is a successful search. Image-only pages require a separate OCR pass.
+
+Pass the selected pages to `parse_document` with `by_page=true`. Read `structuredContent.pages[].content` or parse the equivalent JSON in `content[0].text`. Either representation includes the page text once. The CLI keeps the combined text for existing scripts.
+
+If a document cannot be read, the result sets `isError: true`. Read `content[0].text` before retrying. Unknown tools and malformed calls produce JSON-RPC errors.
+
 ## Examples
 Parse a PDF to markdown:
 ```

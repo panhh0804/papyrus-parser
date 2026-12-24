@@ -51,7 +51,7 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(self.manager.setup_kimi())
         self.assertEqual(self.manager.check_all_configs(), [])
         shared = self.home / ".agents/skills/papyrus/SKILL.md"
-        for term in ("--pages", "command -v papyrus", "batch", "--extract-images", "legacy.doc"):
+        for term in ("papyrus search", "--pages", "command -v papyrus", "batch", "--extract-images", "legacy.doc"):
             self.assertIn(term, shared.read_text())
         shared.write_text(_inject_hash("old\n", _compute_hash("old\n")))
         self.assertEqual(self.manager.check_all_configs(), ["Agents SKILL.md"])

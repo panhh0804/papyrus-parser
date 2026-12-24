@@ -1,6 +1,6 @@
 ---
 name: papyrus
-description: Read local PDF, Word (DOC/DOCX), Excel (XLSX), PowerPoint (PPTX) and HTML. Find quotes with page numbers, extract tables and images, OCR scanned PDFs, compare files or batch convert to Markdown/JSON. 查论文原文和页码、核对表格与幻灯片数据、识别扫描件、提取图片或批量转换文档。Use direct text tools for Markdown, code and logs.
+description: Read local PDF, Word (DOC/DOCX), Excel (XLSX), PowerPoint (PPTX) and HTML. Search PDFs without bookmarks, find quotes with page numbers, extract tables and images, OCR scanned PDFs, compare files or batch convert to Markdown/JSON. 搜索无书签 PDF、查论文原文和页码、核对表格与幻灯片数据、识别扫描件、提取图片或批量转换文档。Use direct text tools for Markdown, code and logs.
 license: MIT
 ---
 
@@ -27,13 +27,17 @@ just to read a document.
 ## Read and verify a PDF
 
 - If the page is known, go straight to it. Otherwise try `papyrus report.pdf --toc`
-  for embedded bookmarks. If there are none, inspect a short range or
-  save the full Markdown locally and search it.
+  for embedded bookmarks. If no bookmark matches, use
+  `papyrus search report.pdf "training schedule" -f json` with a distinctive
+  heading or phrase. Check the snippets for the right section, then read
+  the matching pages. Do not assume the first mention is the answer.
+  Search skips OCR. If results are truncated, narrow `--pages` or raise `--limit`.
 - Use `papyrus report.pdf --pages 2,5-7 --page-markers` for Markdown or
   `papyrus report.pdf --pages 2,5-7 --by-page -o evidence.json` for records.
   Cite the source and `pages[].page`. PDF pages start at 1 and include the
   cover. Printed page labels may differ. Read the relevant `pages[].content`
-  once, since the JSON also includes combined text.
+  once. CLI JSON also includes combined text. With MCP, use `search_pdf`
+  and then `parse_document` with `by_page=true` for page records only.
 - Use `papyrus render report.pdf --pages 3 -o page3.png` to verify table
   columns, diagrams and equations against the page layout.
 - For empty or garbled scans, inspect `papyrus report.pdf --info --pages 1-3`.

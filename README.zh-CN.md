@@ -23,37 +23,41 @@ Papyrus 是面向命令行和 AI 智能体的本地文档读取工具。它把 P
 在同一页搜索“训练时间”，可能找到两个都正确的数字。要判断哪个适用于当前问题，还得看模型名称、相邻原文和页码。Papyrus 让你保留这些依据，又能控制送给智能体的内容量。
 
 - **只读相关页，减少上下文占用。** 用 `--toc` 找到 *Hardware and Schedule*，再用 `--pages 7` 读取第 7 页。这次查询的 Markdown 输出从全文的 10,723 个 token 降至 1,065 个。
+- **没有书签也能定位原文。** 用 `search` 搜索章节名或短语，先看命中页码和上下文。BERT 的第 5 页和第 13 页都提到了预训练流程，从片段就能看出哪一页是附录正文。
 - **保留页码，让引用可以复核。** `--by-page` 将 PDF 原始页码与正文配对。脚本可以直接读取 `pages[].page` 和 `pages[].content`，生成带出处的引文。
 - **核对图表和公式，减少误读。** 用 `render` 查看完整 PDF 页面，确认表头、公式和图例的位置。需要单独复用内嵌图片时，用 `--extract-images` 导出。
 - **一条命令交叉核对多种文档。** 论文、Excel 实验记录和 PowerPoint 幻灯片可以一次读入。JSON 中每条记录都带文件名，智能体可以追溯幻灯片中的“84 小时”，核对它与论文里的“3.5 天”是否一致。
-- **让智能体自己定位证据。** [Agent Skill](#agent-skill) 提供选页和引用方法。[本地 MCP 服务](#mcp)让兼容的客户端直接调用文档解析和页面渲染工具。
+- **让智能体自己定位证据。** [Agent Skill](#agent-skill) 提供选页和引用方法。[本地 MCP 服务](#mcp)让兼容的客户端直接搜索 PDF、解析文档和渲染页面。
 - **只对需要的扫描页做文字识别。** 先用 `--info` 检查原生文字量，安装可选的 Marker 后，可以只对指定页面尝试 OCR。
 - **批量处理时，单个文件失败也能继续。** [批量转换](#批量处理)保留子目录结构，按文档分别写入结果，失败的文件有独立日志。
 - **在本地处理，自己决定分享哪些内容。** 用 `-o` 将结果写入本地，只把相关片段发给模型。重复读取可以复用缓存，敏感文档可用 `--no-cache` 跳过缓存。连接到云端模型的智能体仍可能把工具结果发送给服务商。
 
 ### Token 实测
 
-上面的例子中，书签用了 263 个 token，第 7 页用了 802 个。这一次查询的 Markdown 输出减少了 **90.1%**。下表四份文档合计，先查书签减少 **44.99%**，已知页码时减少 **94.12%**。
+演示中，书签占 263 个 token，第 7 页占 802 个。两条命令合计输出 **1,065 个 token**，比读取全文减少 **90.1%**。
 
-我们用四份公开的英文 PDF（共 91 页）各做了一次查询，检查三种读取方式是否都能找到预先指定的文字。第一篇论文必须同时找到两种模型的训练步数和用时。
+我们用四份公开 PDF（共 91 页）各查一个已知章节。先查书签，找不到就读全文，合计减少 **44.99%**。找不到书签时改用章节名搜索，再读目标页，合计只需 **5,071 个 token**，减少 **92.62%**。最后一列计入了书签、必要时的全部搜索结果和目标页正文。
 
-| 文档 | 目标页 / 总页数 | 全文 Markdown | 已知页码 | 先查书签 |
-| --- | ---: | ---: | ---: | ---: |
-| [Attention Is All You Need](https://arxiv.org/pdf/1706.03762) | 7 / 15 | 10,723 | 802 | 1,065 |
-| [BERT](https://arxiv.org/pdf/1810.04805) | 13 / 16 | 17,383 | 995 | 17,406 |
-| [Deep Residual Learning](https://arxiv.org/pdf/1512.03385) | 4 / 12 | 18,320 | 1,670 | 18,344 |
-| [NIST AI RMF 1.0](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) | 36 / 48 | 22,293 | 574 | 990 |
-| 输出 token 合计 | | 68,719 | 4,041 | 37,805 |
-| 相对全文减少 | | | 94.12% | 44.99% |
+| 文档 | 目标页 / 总页数 | 全文 | 已知页码 | 书签定位 | 书签 + 搜索 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Attention Is All You Need](https://arxiv.org/pdf/1706.03762) | 7 / 15 | 10,723 | 802 | 1,065 | 1,065 |
+| [BERT](https://arxiv.org/pdf/1810.04805) | 13 / 16 | 17,383 | 995 | 17,406 | 1,119 |
+| [Deep Residual Learning](https://arxiv.org/pdf/1512.03385) | 4 / 12 | 18,320 | 1,670 | 18,344 | 1,897 |
+| [NIST AI RMF 1.0](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) | 36 / 48 | 22,293 | 574 | 990 | 990 |
+| 输出 token 合计 | | 68,719 | 4,041 | 37,805 | **5,071** |
+| 相对全文减少 | | | 94.12% | 44.99% | **92.62%** |
+
+对每个问题，四种方式都找到了预先指定的原文。以 Transformer 为例，脚本同时核对两种模型的训练步数和用时。表中数字仅衡量这四次查询的命令行输出。
 
 <details>
 <summary>复现步骤和计数脚本</summary>
 
-将表格中的四份 PDF 依次保存为 `attention.pdf`、`bert.pdf`、`resnet.pdf` 和 `ai-rmf.pdf`。在 Papyrus 环境中执行 `python -m pip install tiktoken==0.13.0` 安装计数工具。把下面的脚本保存为 `count_tokens.py`，在 PDF 所在目录执行 `python count_tokens.py`。输出的三列数字与上表顺序一致。
+将表格中的四份 PDF 依次保存为 `attention.pdf`、`bert.pdf`、`resnet.pdf` 和 `ai-rmf.pdf`。在 Papyrus 环境中执行 `python -m pip install tiktoken==0.13.0` 安装计数工具。把下面的脚本保存为 `count_tokens.py`，在 PDF 所在目录执行 `python count_tokens.py`。输出的四列数字与上表顺序一致。
 
 测试环境为 macOS arm64 和 Python 3.13.3。PyMuPDF、PyMuPDF4LLM 和 PyMuPDF Layout 的版本均为 1.27.2.3。PDF 修订、解析器版本和平台差异都可能改变结果。首次运行计数工具时可能需要下载编码表。
 
 ```python
+import json
 import re
 import subprocess
 
@@ -75,16 +79,29 @@ def read(pdf, *options):
 def count(text):
     return len(enc.encode_ordinary(text))
 
+def find_section(pdf, title):
+    cmd = ["papyrus", "search", pdf, title, "-f", "json"]
+    raw = subprocess.check_output(cmd).decode("utf-8")
+    hits = json.loads(raw)
+    # Distinguish a numbered heading from mentions in running text.
+    heading = r"\b(?:[A-Z]|\d+)(?:\.\d+)+\.?\s+" + re.escape(title) + r"\b"
+    pages = [m["page"] for m in hits["matches"] if re.search(heading, m["snippet"], re.I)]
+    page = pages[0] if len(pages) == 1 and not hits["truncated"] else None
+    return page, count(raw)
+
 for pdf, page, title, *phrases in cases:
     toc = read(pdf, "--toc")
     match = re.search(r"(?m)^ *- " + re.escape(title) + r" +\(p\. (\d+)\)$", toc, re.I)
     full = read(pdf)
     known = read(pdf, "--pages", str(page))
     lookup = read(pdf, "--pages", match[1]) if match else full
-    for answer in (full, known, lookup):
+    found, cost = (int(match[1]), 0) if match else find_section(pdf, title)
+    targeted = read(pdf, "--pages", str(found)) if found else full
+    for answer in (full, known, lookup, targeted):
         text = " ".join(answer.split()).casefold()
         assert all(phrase.casefold() in text for phrase in phrases), pdf
-    print(pdf, count(full), count(known), count(toc) + count(lookup))
+    print(pdf, count(full), count(known), count(toc) + count(lookup),
+          count(toc) + cost + count(targeted))
 ```
 
 表中的降幅按四份文档的 token 总量计算。
@@ -125,7 +142,7 @@ Windows 用户可以在 PowerShell 中用 `py -3.12 -m venv .venv` 创建环境�
 
 ## 接入智能体
 
-智能体能运行终端命令时，可以直接调用 [Papyrus 命令行](#命令行)。安装 [Agent Skill](#agent-skill) 可以教它如何选页和引用原文。若希望客户端直接调用文档解析和页面渲染工具，可以配置 [MCP](#mcp)。
+智能体能运行终端命令时，可以直接调用 [Papyrus 命令行](#命令行)。安装 [Agent Skill](#agent-skill) 可以教它如何选页和引用原文。若希望客户端直接搜索 PDF、解析文档和渲染页面，可以配置 [MCP](#mcp)。
 
 ### Agent Skill
 
@@ -137,14 +154,14 @@ Windows 用户可以在 PowerShell 中用 `py -3.12 -m venv .venv` 创建环境�
 
 **安装到用户目录。** 运行 `papyrus setup codex --skill-only`，或把 `codex` 换成 `claude-code` 或 `kimi`。这条命令只更新 Skill，保留已有的自定义内容。如需单独配置 `~/AGENTS.md` 中的 Papyrus 规则，运行 `papyrus setup agents-md`。
 
-**通过 [skills.sh](https://skills.sh/) 安装到项目。** 此方式只复制 Skill。请先确认智能体能运行 `papyrus doctor`。使用 Node.js 22.20 或更高版本，在与 Papyrus 源码目录相邻的目标项目中执行以下命令。
+**通过 [skills.sh](https://skills.sh/) 安装到项目。** 此方式只安装 Skill。先确认智能体可以运行 `papyrus doctor`，再使用 Node.js 22.20 或更高版本，在目标项目中执行以下命令。
 
 ```bash
-npx skills add ../papyrus-parser --list
-npx skills add ../papyrus-parser --skill papyrus -a codex
+npx skills add panhh0804/papyrus-parser --list
+npx skills add panhh0804/papyrus-parser --skill papyrus -a codex
 ```
 
-第一条命令应列出 `papyrus`。请按实际路径替换 `../papyrus-parser`。等包含该 Skill 的代码推送到 GitHub 后，也可以用 `npx skills add panhh0804/papyrus-parser --skill papyrus` 选择目标智能体。
+第一条命令列出公开仓库中的 Skill。要测试本地版本，可以将 `panhh0804/papyrus-parser` 换成源码路径，例如 `../papyrus-parser`。
 
 ### MCP
 
@@ -156,7 +173,7 @@ papyrus setup claude-code --mcp
 papyrus setup kimi --mcp
 ```
 
-服务提供 `parse_document` 和 `render_pdf` 两个工具。配置文件位置和连接测试见 [MCP 中文设置指南](MCP_SETUP_CN.md)。
+服务提供 `search_pdf`、`parse_document` 和 `render_pdf` 三个工具。配置文件位置和连接测试见 [MCP 中文设置指南](MCP_SETUP_CN.md)。
 
 客户端可以依次把下面两组参数传给 `parse_document`。请将示例路径换成服务进程可读取的实际路径。
 
@@ -169,6 +186,8 @@ papyrus setup kimi --mcp
 ```
 
 第一次调用在 `structuredContent.toc` 中返回书签。第二次调用在 `structuredContent.pages[0]` 中返回原始页码和正文。
+
+书签无法定位时，可用 `{"file_path":"/path/to/bert.pdf","query":"Pre-training Procedure"}` 调用 `search_pdf`。根据片段选页后，用 `parse_document` 读取原文。设置 `by_page=true` 后，返回数据中的正文只保留在 `pages[].content`。若 `isError` 为 `true`，请查看 `content[0].text` 中的错误信息和处理建议。
 
 ### 命令行
 
@@ -201,6 +220,17 @@ papyrus attention.pdf --pages 7 --by-page -o evidence.json
 打开 `evidence.json`，`pages[0].page` 为 `7`，`metadata.pages` 为原文总页数 `15`。在 `pages[0].content` 中搜索 `12 hours` 和 `3.5 days`，就能看到两种模型各自的训练时间。
 
 页码从 PDF 的第一页开始计数，封面也算一页。如果文档有前言或罗马数字页码，PDF 页码可能与印刷页码不同。
+
+### 没有书签时，先搜索再选页
+
+把 [BERT 论文](https://arxiv.org/pdf/1810.04805) 保存为 `bert.pdf`。先在 PDF 文字层中搜索章节标题，再读取目标页。
+
+```bash
+papyrus search bert.pdf "Pre-training Procedure"
+papyrus bert.pdf --pages 13
+```
+
+第 5 页只是提到了预训练流程，第 13 页才是 **A.2 Pre-training Procedure**，可以在这里核实训练步数。搜索按字面匹配，忽略大小写，每页返回一段上下文，默认最多返回 10 页。可用 `--pages 10-16` 缩小范围，用 `--limit 3` 限制返回页数，或用 `-f json` 获取 `matches[]` 和 `truncated`。纯图片扫描页需要 OCR。
 
 ### 从 JSON 提取带页码的原文
 
@@ -239,13 +269,13 @@ papyrus attention.pdf runs.xlsx review.pptx -f json -o sources.json
 | 将多种格式的文档合并为一个 JSON 数组 | `papyrus report.pdf notes.docx data.xlsx -f json -o documents.json` |
 | 对扫描件的第 3 页尝试 OCR | `papyrus scan.pdf --pages 3 --use-heavy -v` |
 
-`--toc` 读取的是内嵌书签。有些 PDF 印有目录，却没有书签。这时可以先看前几页，或者把全文保存到本地后搜索。`--info` 会统计指定页的原生文本字符数。两种预览都会跳过 Markdown 转换和 OCR。
+`--toc` 读取的是内嵌书签。有些 PDF 印有目录，却没有书签。这时可以用 `papyrus search` 在文字层中搜索标题。`--info` 会统计指定页的原生文本字符数。这些命令都会跳过 Markdown 转换和 OCR。
 
 ## 支持的格式
 
 | 输入 | 能获取的内容与限制 |
 | --- | --- |
-| PDF | Markdown、选页、书签、按页 JSON、整页 PNG、内嵌图片和可选 OCR |
+| PDF | Markdown、选页、书签、文字搜索、按页 JSON、整页 PNG、内嵌图片和可选 OCR |
 | DOCX、PPTX | 正文或幻灯片文字、内嵌图片。核对排版时仍需查看原文件。 |
 | DOC | 旧版 Word 文件的转换效果取决于本机可用的 `textutil`、LibreOffice 或 `antiword` 等工具。 |
 | XLSX | 工作表数据转换为 Markdown 表格。需要核对公式和单元格格式时，请查看原工作簿。 |
@@ -281,7 +311,7 @@ papyrus cache info
 - **缓存与隐私。** 解析后的正文和元数据可能保存在 `~/.cache/papyrus`。敏感文档可加 `--no-cache`。如需更改位置，请将 `PAPYRUS_CACHE_DIR` 指向专用目录，因为 `papyrus cache clear` 会删除整个缓存目录。缓存命中能节省解析时间，同一段文字再次传给模型仍然占用上下文。
 - **只读环境。** 缓存写入失败时仍会返回解析结果。加 `-v` 查看诊断信息，用 `papyrus doctor` 检查运行环境。
 - **PDF 输出为空或乱码。** 先用 `--info` 查看页内字符数，再渲染可疑页面。Papyrus 会根据扫描件特征自动选择解析方式。刚安装 Marker 后，可加 `--use-heavy --no-cache -v` 重试，查看诊断信息，确认是否回退到了快速解析器。如需跳过 Marker，可加 `--use-fast`。
-- **默认设置。** 用 `papyrus config show` 查看 `~/.papyrus/config.toml` 生效的选项。完整参数见 `papyrus parse --help`、`papyrus render --help` 和 `papyrus batch --help`。
+- **默认设置。** 用 `papyrus config show` 查看 `~/.papyrus/config.toml` 生效的选项。完整参数见 `papyrus parse --help`、`papyrus search --help`、`papyrus render --help` 和 `papyrus batch --help`。
 
 ## 参与开发
 

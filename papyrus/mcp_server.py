@@ -2,10 +2,31 @@
 
 import json
 import sys
-from typing import Optional
 
 from . import __version__
-from .errors import friendly_error_message
+from .errors import PapyrusError, friendly_error_message
+
+_TOOL_ERRORS = (PapyrusError, OSError, ValueError, RuntimeError, ImportError)
+
+
+class InvalidParams(ValueError):
+    """The request does not identify a tool or supply an arguments object."""
+
+
+def _tool_error(exc: Exception, file_path: str | None = None) -> dict:
+    message = friendly_error_message(exc, file_path)
+    return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+def _tool_result(payload: dict, text: str | None = None) -> dict:
+    # Keep the text representation for clients without structured output.
+    if text is None:
+        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return {
+        "content": [{"type": "text", "text": text}],
+        "structuredContent": payload,
+        "isError": False,
+    }
 
 
 class MCPServer:
@@ -14,7 +35,7 @@ class MCPServer:
     def __init__(self):
         self.version = __version__
 
-    def handle_request(self, request: dict) -> Optional[dict]:
+    def handle_request(self, request: dict) -> dict | None:
         """Handle MCP JSON-RPC 2.0 request."""
         request_id = request.get("id")
 
@@ -50,11 +71,11 @@ class MCPServer:
                 response["id"] = request_id
             return response
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - preserve the RPC id on unexpected server failures
             response = {
                 "jsonrpc": "2.0",
                 "error": {
-                    "code": -32603,
+                    "code": -32602 if isinstance(e, InvalidParams) else -32603,
                     "message": str(e),
                 },
             }
@@ -117,7 +138,7 @@ class MCPServer:
                             },
                             "by_page": {
                                 "type": "boolean",
-                                "description": "Return JSON with PDF page numbers",
+                                "description": "Return pages[].page and pages[].content without a second copy of the text",
                             },
                             "page_markers": {
                                 "type": "boolean",
@@ -145,6 +166,23 @@ class MCPServer:
                     },
                 },
                 {
+                    "name": "search_pdf",
+                    "description": "Find a literal phrase in PDF text without OCR or Markdown. Returns one snippet per matching page. Read selected pages with parse_document to verify.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "file_path": {"type": "string"},
+                            "query": {
+                                "type": "string",
+                                "description": "Case-insensitive text to find",
+                            },
+                            "pages": {"type": "string", "description": "PDF pages, e.g. 1,3-5"},
+                            "limit": {"type": "integer", "minimum": 1, "default": 10},
+                        },
+                        "required": ["file_path", "query"],
+                    },
+                },
+                {
                     "name": "render_pdf",
                     "description": "Render PDF pages to a new local PNG file or directory",
                     "inputSchema": {
@@ -168,33 +206,49 @@ class MCPServer:
 
     def call_tool(self, params: dict) -> dict:
         """Call a tool."""
-        tool_name = params.get("name")
-        tool_params = params.get("arguments", {})
+        if not isinstance(params, dict) or not isinstance(params.get("name"), str):
+            raise InvalidParams("tools/call requires a tool name")
+        name = params["name"]
+        args = params.get("arguments", {})
+        if not isinstance(args, dict):
+            raise InvalidParams("arguments must be an object")
+        tool = next((t for t in self.list_tools()["tools"] if t["name"] == name), None)
+        if tool is None:
+            raise InvalidParams(f"Unknown tool: {name}")
 
-        if tool_name == "render_pdf":
+        schema = tool["inputSchema"]
+        for key in schema["required"]:
+            if key not in args:
+                raise InvalidParams(f"{key} is required")
+        types = {"string": str, "integer": int, "boolean": bool}
+        for key, spec in schema["properties"].items():
+            if key in args and type(args[key]) is not types[spec["type"]]:
+                raise InvalidParams(f"{key} has an invalid type. Expected {spec['type']}.")
+
+        if name == "parse_document":
+            return self.parse_document_tool(args)
+
+        path = args["file_path"]
+        try:
+            if name == "search_pdf":
+                from .search import search_pdf
+
+                return _tool_result(
+                    search_pdf(path, args["query"], args.get("pages"), args.get("limit", 10))
+                )
+
             from .pdf_pages import render_pages
 
-            for key in ("file_path", "pages", "output"):
-                if not tool_params.get(key):
-                    raise ValueError(f"{key} is required")
-            try:
-                images = render_pages(
-                    tool_params["file_path"],
-                    tool_params["pages"],
-                    tool_params["output"],
-                    tool_params.get("dpi", 150),
-                )
-            except Exception as exc:
-                raise ValueError(friendly_error_message(exc, tool_params["file_path"])) from exc
-            return {
-                "content": [{"type": "text", "text": image["path"]} for image in images],
-                "structuredContent": {"images": images},
-                "isError": False,
-            }
-        if tool_name == "parse_document":
-            return self.parse_document_tool(tool_params)
-        else:
-            raise ValueError(f"Unknown tool: {tool_name}")
+            if not args["output"]:
+                raise ValueError("output is required")
+            images = render_pages(path, args["pages"], args["output"], args.get("dpi", 150))
+        except _TOOL_ERRORS as exc:
+            return _tool_error(exc, path)
+        return {
+            "content": [{"type": "text", "text": image["path"]} for image in images],
+            "structuredContent": {"images": images},
+            "isError": False,
+        }
 
     def parse_document_tool(self, params: dict) -> dict:
         """Parse a document using Papyrus."""
@@ -202,7 +256,7 @@ class MCPServer:
 
         file_path = params.get("file_path")
         if not file_path:
-            raise ValueError("file_path is required")
+            return _tool_error(ValueError("file_path is required"))
 
         output_format = params.get("format", "markdown")
         use_heavy = params.get("use_heavy", False)
@@ -212,7 +266,6 @@ class MCPServer:
         image_dir = params.get("image_dir")
 
         try:
-            # Call the actual parsing function
             result = parse_document(
                 file_path,
                 output_format=output_format,
@@ -228,24 +281,13 @@ class MCPServer:
                 toc=params.get("toc", False),
                 verbose=False,
             )
+        except _TOOL_ERRORS as exc:
+            return _tool_error(exc, file_path)
 
-            text = (
-                json.dumps(result, ensure_ascii=False, indent=2)
-                if result["format"] == "json"
-                else result.get("content", "")
-            )
-            return {
-                "content": [
-                    {
-                        "type": "text",
-                        "text": text,
-                    }
-                ],
-                "structuredContent": result,
-                "isError": False,
-            }
-        except Exception as exc:
-            raise ValueError(friendly_error_message(exc, file_path)) from exc
+        if params.get("by_page") and "pages" in result:
+            # Do not mutate a shared CLI/cache result.
+            result = {key: value for key, value in result.items() if key != "content"}
+        return _tool_result(result, None if result["format"] == "json" else result["content"])
 
 
 def run_mcp_server():
@@ -272,19 +314,19 @@ def run_mcp_server():
                 "jsonrpc": "2.0",
                 "error": {
                     "code": -32700,
-                    "message": f"Parse error: {str(e)}",
+                    "message": f"Parse error: {e!s}",
                 },
             }
             print(json.dumps(error_response))
             sys.stdout.flush()
         except KeyboardInterrupt:
             break
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep the stdio server alive
             error_response = {
                 "jsonrpc": "2.0",
                 "error": {
                     "code": -32603,
-                    "message": f"Internal error: {str(e)}",
+                    "message": f"Internal error: {e!s}",
                 },
             }
             print(json.dumps(error_response))

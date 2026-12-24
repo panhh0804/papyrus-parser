@@ -12,9 +12,15 @@
 
 ### Document processing
 
+- Locate passages in PDFs without bookmarks with `papyrus search FILE QUERY` or the MCP tool `search_pdf`. Each match includes a page number and a short excerpt. Search skips OCR and Markdown conversion.
+- MCP `parse_document` with `by_page=true` returns text in `pages[]` only. CLI JSON still includes combined text. Tool execution failures return `isError: true` with recovery hints.
 - Preview PDF bookmarks and native text counts, select pages and preserve PDF page numbers in JSON or Markdown. The MCP tools also support targeted PDF reads and page rendering.
 - Read several input files in one command. Batch processing keeps the directory structure and lets you rename, skip or reject conflicting output names.
 - Continue returning parsed content when the cache cannot be written. Reuse identical embedded images and preserve different images with the same name.
+
+### Packaging
+
+- Keep both demo animations on GitHub and out of the source archive. Declare support for Python 3.13.
 
 ### Documentation
 

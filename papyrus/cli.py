@@ -528,6 +528,34 @@ def doctor_cmd(as_json):
         raise click.exceptions.Exit(1)
 
 
+@cli.command("search")
+@click.argument("file_path", type=click.Path(exists=True, dir_okay=False))
+@click.argument("query")
+@click.option("--pages", help="Search PDF pages such as 3 or 1,3-5.")
+@click.option(
+    "--limit", type=click.IntRange(min=1), default=10, show_default=True,
+    help="Maximum number of matching pages.",
+)
+@click.option("--format", "-f", "output_format", type=click.Choice(["text", "json"]), default="text")
+def search_cmd(file_path, query, pages, limit, output_format):
+    """Find a literal phrase in PDF text, ignoring case. Skip OCR and Markdown."""
+    from .search import search_pdf
+
+    try:
+        result = search_pdf(file_path, query, pages, limit)
+    except Exception as exc:
+        raise click.ClickException(friendly_error_message(exc, file_path)) from exc
+    if output_format == "json":
+        click.echo(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    elif not result["matches"]:
+        click.echo(result.get("hint", "No matches in native PDF text."))
+    else:
+        for hit in result["matches"]:
+            click.echo(f"Page {hit['page']}: {hit['snippet']}")
+        if result["truncated"]:
+            click.echo("More matching pages. Increase --limit or narrow --pages.")
+
+
 @cli.command("render")
 @click.argument("file_path", type=click.Path(exists=True, dir_okay=False))
 @click.option("--pages", required=True, help="PDF pages such as 3 or 1,3-5.")

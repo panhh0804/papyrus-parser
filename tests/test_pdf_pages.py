@@ -215,7 +215,11 @@ class PdfConverter:
         for response, (n, word) in zip(messages, [(1, "Alpha"), (3, "Charlie")]):
             result = response["result"]["structuredContent"]
             self.assertEqual(result["pages"][0]["page"], n)
-            self.assertIn(word, result["content"])
+            self.assertNotIn("content", result)
+            self.assertIn(word, result["pages"][0]["content"])
+            text = response["result"]["content"][0]["text"]
+            self.assertEqual(json.loads(text), result)
+            self.assertEqual(text.count(word), 1)
             self.assertEqual(result["metadata"]["parser"], "marker")
 
     def test_cached_extraction_reuses_paths_and_restores_deleted_image(self):

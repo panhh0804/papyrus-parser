@@ -54,6 +54,7 @@ Read Markdown, plain text, README.md, AGENTS.md, SKILL.md, code, logs and
 configuration directly. Use standard text tools for searches and line ranges.
 
 - Run `papyrus report.pdf` for Markdown or add `--format json` for metadata.
+- If bookmarks do not help, run `papyrus search report.pdf "phrase"` to locate candidate pages.
 - Use `papyrus report.pdf --pages 1,3-5 --by-page` for original PDF page numbers.
 - Run `papyrus report.pdf notes.docx` for multiple files or `papyrus batch ./docs` for a directory.
 - Use `--use-fast` to skip OCR. If a scanned PDF is empty or garbled, try
