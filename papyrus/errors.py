@@ -148,13 +148,13 @@ def _validate_ooxml(path: Path, file_type: str) -> None:
 
 def _validate_pdf(path: Path) -> None:
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         return
 
     doc = None
     try:
-        doc = fitz.open(str(path))
+        doc = pymupdf.open(str(path))
         if getattr(doc, "is_encrypted", False) or getattr(doc, "needs_pass", False):
             raise EncryptedFileError(f"{path}: PDF is encrypted or password-protected.")
         if len(doc) == 0:

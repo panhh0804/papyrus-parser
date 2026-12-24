@@ -86,14 +86,14 @@ def _extract_pdf_images(
     file_path: str, output_dir: Path, pages: list[int] | None
 ) -> list[dict[str, Any]]:
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         raise ImportError("PyMuPDF is required for PDF image extraction")
 
     doc = None
     images: list[dict[str, Any]] = []
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         indices = range(len(doc)) if pages is None else (n - 1 for n in pages)
         for page_index in indices:
             page = doc[page_index]

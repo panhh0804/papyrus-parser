@@ -61,7 +61,7 @@ class WorkflowTests(unittest.TestCase):
 import sys
 from papyrus.cli import parse_document
 parse_document(sys.argv[1])
-assert not {'markitdown','pymupdf4llm','fitz','torch','marker','magic'}.intersection(sys.modules)
+assert not {'markitdown','pymupdf4llm','pymupdf','fitz','torch','marker','magic'}.intersection(sys.modules)
 """
         subprocess.run([sys.executable, "-c", code, str(self.a)], check=True)
         self.assertFalse(self.cache.exists())

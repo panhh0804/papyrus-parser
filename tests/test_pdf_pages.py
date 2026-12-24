@@ -18,7 +18,7 @@ from test_images import PNG_BYTES
 
 class PdfPageTests(unittest.TestCase):
     def setUp(self):
-        import fitz
+        import pymupdf
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -27,12 +27,12 @@ class PdfPageTests(unittest.TestCase):
         env = patch.dict(os.environ, PAPYRUS_CACHE_DIR=str(self.root / "cache"))
         env.start()
         self.addCleanup(env.stop)
-        with fitz.open() as doc:
+        with pymupdf.open() as doc:
             for word in ["Alpha", "Bravo", "Charlie"]:
                 page = doc.new_page(width=360, height=300)
                 page.insert_text((36, 50), word + " is the label of this test page.")
-                page.draw_rect(fitz.Rect(40, 110, 90, 160), fill=(1, 0, 0))
-                page.insert_image(fitz.Rect(36, 72, 50, 86), stream=PNG_BYTES)
+                page.draw_rect(pymupdf.Rect(40, 110, 90, 160), fill=(1, 0, 0))
+                page.insert_image(pymupdf.Rect(36, 72, 50, 86), stream=PNG_BYTES)
             doc.set_toc([[1, "Main", 1], [2, "Second", 2], [1, "Final", 3]])
             doc.set_metadata({"title": "Page checks"})
             doc.save(self.path)
@@ -172,13 +172,13 @@ def create_model_dict():
             """
 import os
 from types import SimpleNamespace
-import fitz
+import pymupdf
 class PdfConverter:
     def __init__(self, artifact_dict):
         print("initializing")
     def __call__(self, path):
         os.write(1, b"native log")
-        with fitz.open(path) as pdf:
+        with pymupdf.open(path) as pdf:
             assert len(pdf) == 1
             return SimpleNamespace(markdown=pdf[0].get_text())
 """

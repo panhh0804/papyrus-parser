@@ -27,13 +27,13 @@ def show_document_progress(file_path: str, file_type: Optional[str] = None) -> N
 
 def _show_pdf_progress(path: Path) -> None:
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         return
 
     doc = None
     try:
-        doc = fitz.open(str(path))
+        doc = pymupdf.open(str(path))
         total = len(doc)
         if total <= 1:
             return

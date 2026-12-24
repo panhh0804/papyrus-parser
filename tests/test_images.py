@@ -30,16 +30,16 @@ class ImageExtractionTests(unittest.TestCase):
 
     def test_pdf_images_are_extracted_with_page_metadata(self):
         try:
-            import fitz
+            import pymupdf
         except ImportError:
             self.skipTest("PyMuPDF is not installed")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             pdf = tmp_path / "image.pdf"
-            doc = fitz.open()
+            doc = pymupdf.open()
             page = doc.new_page(width=50, height=50)
-            page.insert_image(fitz.Rect(0, 0, 10, 10), stream=PNG_BYTES)
+            page.insert_image(pymupdf.Rect(0, 0, 10, 10), stream=PNG_BYTES)
             doc.save(pdf)
             doc.close()
 

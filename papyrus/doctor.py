@@ -19,7 +19,7 @@ def diagnose() -> dict:
 
     check("Markdown / TXT", "ok", "Built in")
     for label, module in [
-        ("PDF", "fitz"),
+        ("PDF", "pymupdf"),
         ("PDF Markdown", "pymupdf4llm"),
         ("HTML / Office", "markitdown"),
         ("DOCX", "docx"),

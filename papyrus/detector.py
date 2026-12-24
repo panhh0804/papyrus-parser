@@ -86,13 +86,13 @@ def is_scanned_pdf(file_path: str, pages: list[int] | None = None) -> bool:
     so this threshold is intentionally low.
     """
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         return False
 
     doc = None
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         total_chars = 0
         total_pages = len(doc) if pages is None else len(pages)
         if total_pages == 0:
@@ -125,13 +125,13 @@ def is_complex_pdf(file_path: str, pages: list[int] | None = None) -> bool:
     - Multiple sample pages are image-dominant with very little text
     """
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         return False
 
     doc = None
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         total_pages = len(doc) if pages is None else len(pages)
         if total_pages == 0:
             return False

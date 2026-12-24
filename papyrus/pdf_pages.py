@@ -30,9 +30,9 @@ def page_numbers(spec: str | None, total: int) -> list[int]:
 
 
 def selected_pages(file_path: str, spec: str | None) -> list[int]:
-    import fitz
+    import pymupdf
 
-    with fitz.open(file_path) as doc:
+    with pymupdf.open(file_path) as doc:
         return page_numbers(spec, len(doc))
 
 
@@ -46,9 +46,9 @@ def preview(file_path: str, output_format: str, info: bool, toc: bool, pages: st
         f"Bytes: {meta['size_bytes']}",
     ]
     if meta["type"] == "pdf":
-        import fitz
+        import pymupdf
 
-        with fitz.open(file_path) as doc:
+        with pymupdf.open(file_path) as doc:
             lines.append(f"Pages: {len(doc)}")
             selection = page_numbers(pages, len(doc))
             if info:
@@ -91,22 +91,22 @@ def _fast_pages(file_path: str, numbers: list[int]) -> tuple[list[str], str]:
         return [text[n] for n in numbers], "pymupdf4llm"
     except Exception:
         # Never fall back to a whole-document converter on a partial request.
-        import fitz
+        import pymupdf
 
-        with fitz.open(file_path) as doc:
+        with pymupdf.open(file_path) as doc:
             return [doc[n - 1].get_text().strip() for n in numbers], "pymupdf-raw"
 
 
 def _ocr_pages(file_path: str, numbers: list[int]) -> list[str]:
     """Give Marker exactly one page at a time, including on older backends."""
-    import fitz
+    import pymupdf
     from .parsers.heavy_path import parse_with_marker
 
     texts = []
-    with fitz.open(file_path) as doc, tempfile.TemporaryDirectory() as tmp:
+    with pymupdf.open(file_path) as doc, tempfile.TemporaryDirectory() as tmp:
         for n in numbers:
             path = Path(tmp) / f"{n}.pdf"
-            with fitz.open() as page:
+            with pymupdf.open() as page:
                 page.insert_pdf(doc, from_page=n - 1, to_page=n - 1)
                 page.save(path)
             texts.append(parse_with_marker(str(path))["content"])
@@ -143,7 +143,7 @@ def parse_pages(
 
 def render_pages(file_path: str, pages: str, output: str, dpi: int = 150) -> list[dict]:
     """Render selected PDF pages, including vector art, to separate PNG files."""
-    import fitz
+    import pymupdf
     from .detector import detect_file_type
 
     if detect_file_type(file_path) != "pdf":
@@ -152,7 +152,7 @@ def render_pages(file_path: str, pages: str, output: str, dpi: int = 150) -> lis
         raise ValueError("DPI must be between 36 and 600")
     validate_document_file(file_path)
     target = Path(output).expanduser()
-    with fitz.open(file_path) as doc:
+    with pymupdf.open(file_path) as doc:
         numbers = page_numbers(pages, len(doc))
         if target.suffix.lower() == ".png" and not target.is_dir():
             if len(numbers) != 1:

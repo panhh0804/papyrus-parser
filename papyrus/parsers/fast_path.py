@@ -21,10 +21,10 @@ def parse_pdf_with_pymupdf4llm(file_path: str) -> str:
 
 
 def parse_pdf_with_fitz_raw(file_path: str) -> str:
-    """Parse PDF using raw PyMuPDF fitz API (stable fallback for large files)."""
-    import fitz
+    """Parse PDF using raw PyMuPDF API (stable fallback for large files)."""
+    import pymupdf
 
-    doc = fitz.open(file_path)
+    doc = pymupdf.open(file_path)
     try:
         pages = []
         for page_num, page in enumerate(doc, start=1):

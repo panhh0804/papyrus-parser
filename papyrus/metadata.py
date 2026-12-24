@@ -42,13 +42,13 @@ def extract_metadata(file_path: str) -> dict[str, Any]:
 
 def _pdf_metadata(file_path: str) -> dict[str, Any]:
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         return {}
 
     doc = None
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         raw = doc.metadata or {}
         return {
             "pages": len(doc),
