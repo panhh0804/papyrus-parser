@@ -352,6 +352,6 @@ python -m unittest discover -s tests
 
 When [reporting a parsing issue](https://github.com/panhh0804/papyrus-parser/issues), include the command, Papyrus version, operating system and a small, shareable sample. Remove private paths and document contents from logs.
 
-Papyrus is distributed under the [MIT license](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE). Dependencies and OCR model weights have their own license terms.
+Papyrus is distributed under the [MIT license](https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE). See [third-party notices](https://github.com/panhh0804/papyrus-parser/blob/main/THIRD_PARTY_NOTICES.md) for dependency and OCR model licenses.
 
 <!-- mcp-name: io.github.panhh0804/papyrus-parser -->

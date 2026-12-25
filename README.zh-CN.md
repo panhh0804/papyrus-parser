@@ -350,4 +350,4 @@ python -m unittest discover -s tests
 
 [提交解析问题](https://github.com/panhh0804/papyrus-parser/issues)时，请附上复现命令、Papyrus 版本、操作系统和可公开的最小样例。分享日志前，请移除私人路径和敏感文档内容。
 
-Papyrus 使用 [MIT 许可证](LICENSE)。第三方依赖和 OCR 模型权重各有自己的许可条款。
+Papyrus 使用 [MIT 许可证](LICENSE)。依赖库和 OCR 模型权重的许可条款见[第三方声明](THIRD_PARTY_NOTICES.md)。

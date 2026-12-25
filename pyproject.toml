@@ -12,6 +12,7 @@ authors = [
     {name = "Pan Haohao"}
 ]
 license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 keywords = ["pdf", "pdf-search", "page-citations", "pdf-to-markdown", "parser", "markdown", "document", "cli", "agent-skills", "mcp"]
 classifiers = [
     "Development Status :: 3 - Alpha",
