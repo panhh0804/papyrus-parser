@@ -8,6 +8,7 @@
   <a href="https://pypi.org/project/papyrus-parser/#requires-python"><img src="https://img.shields.io/pypi/pyversions/papyrus-parser" alt="Python"></a>
   <a href="https://github.com/panhh0804/papyrus-parser/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2563eb" alt="License: MIT"></a>
   <a href="https://skills.sh/panhh0804/papyrus-parser/papyrus"><img src="https://img.shields.io/badge/skills.sh-papyrus-2563eb" alt="Agent Skill"></a>
+  <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.panhh0804%2Fpapyrus-parser/versions/latest"><img src="https://img.shields.io/badge/MCP_Registry-listed-2563eb" alt="MCP Registry: listed"></a>
 </p>
 
 [English](README.md) &nbsp; **简体中文** &nbsp; | &nbsp; [为什么用 Papyrus](#什么时候值得用-papyrus) &nbsp; [Token 实测](#token-实测) &nbsp; [安装](#安装) &nbsp; [接入智能体](#接入智能体) &nbsp; [Skill](#agent-skill) &nbsp; [MCP](#mcp) &nbsp; [快速上手](#快速上手) &nbsp; [批量处理](#批量处理)
